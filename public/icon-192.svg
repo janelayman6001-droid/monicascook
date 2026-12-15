@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="badgeBg" cx="40%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFDF8" />
+      <stop offset="72%" stop-color="#F9F1E3" />
+      <stop offset="100%" stop-color="#EFE2CC" />
+    </radialGradient>
+    <linearGradient id="potGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D96B3F" />
+      <stop offset="100%" stop-color="#B34822" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFD056" />
+      <stop offset="100%" stop-color="#E59A16" />
+    </linearGradient>
+    <clipPath id="innerClip">
+      <circle cx="256" cy="256" r="214" />
+    </clipPath>
+  </defs>
+
+  <!-- Outer & Inner Circular Culinary Badge -->
+  <circle cx="256" cy="256" r="244" fill="#C85A32" stroke="#2D0D04" stroke-width="10" />
+  <circle cx="256" cy="256" r="224" fill="url(#badgeBg)" stroke="#E59A16" stroke-width="5" />
+
+  <g clip-path="url(#innerClip)">
+    <!-- Subtle Ghanaian / culinary sunburst & concentric motifs -->
+    <g stroke="#E59A16" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.72">
+      <!-- Top-left sun rays -->
+      <circle cx="96" cy="112" r="14" />
+      <line x1="96" y1="86" x2="96" y2="93" />
+      <line x1="96" y1="131" x2="96" y2="138" />
+      <line x1="70" y1="112" x2="77" y2="112" />
+      <line x1="115" y1="112" x2="122" y2="112" />
+      <line x1="78" y1="94" x2="83" y2="99" />
+      <line x1="109" y1="125" x2="114" y2="130" />
+      <line x1="114" y1="94" x2="109" y2="99" />
+      <line x1="83" y1="125" x2="78" y2="130" />
+
+      <!-- Top-right sun rays -->
+      <circle cx="416" cy="112" r="14" />
+      <line x1="416" y1="86" x2="416" y2="93" />
+      <line x1="416" y1="131" x2="416" y2="138" />
+      <line x1="390" y1="112" x2="397" y2="112" />
+      <line x1="435" y1="112" x2="442" y2="112" />
+      <line x1="398" y1="94" x2="403" y2="99" />
+      <line x1="429" y1="125" x2="434" y2="130" />
+      <line x1="434" y1="94" x2="429" y2="99" />
+      <line x1="403" y1="125" x2="398" y2="130" />
+
+      <!-- Concentric medallions left & right -->
+      <circle cx="88" cy="242" r="24" />
+      <circle cx="88" cy="242" r="14" />
+      <circle cx="88" cy="242" r="5" fill="#E59A16" />
+
+      <circle cx="424" cy="242" r="24" />
+      <circle cx="424" cy="242" r="14" />
+      <circle cx="424" cy="242" r="5" fill="#E59A16" />
+
+      <!-- Bottom decorative arcs -->
+      <path d="M 110 412 Q 256 378 402 412" stroke="#C85A32" stroke-width="4" opacity="0.45" />
+      <path d="M 140 434 Q 256 406 372 434" stroke="#E59A16" stroke-width="3.5" opacity="0.65" />
+    </g>
+
+    <!-- Chef Toque Hat (Top Center) -->
+    <g stroke="#2D0D04" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M 205 186 C 176 184, 158 160, 165 134 C 171 112, 194 102, 215 110 C 223 84, 248 72, 272 78 C 294 83, 308 102, 309 124 C 330 120, 348 136, 346 158 C 344 176, 326 186, 305 186 Z" fill="#FFFDF8" />
+      <!-- Hat band -->
+      <rect x="206" y="180" width="98" height="34" rx="8" fill="url(#goldGrad)" />
+    </g>
+
+    <!-- Steam / Aroma Swirl connecting Toque & Pot -->
+    <path d="M 244 222 C 228 242, 268 256, 246 282" fill="none" stroke="#C85A32" stroke-width="10" stroke-linecap="round" />
+    <path d="M 244 222 C 228 242, 268 256, 246 282" fill="none" stroke="#FFD056" stroke-width="4" stroke-linecap="round" />
+
+    <!-- Wooden Tasting Spoon / Ladle Handle -->
+    <g stroke="#2D0D04" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="336" y1="184" x2="288" y2="298" stroke="#2D0D04" stroke-width="16" />
+      <line x1="336" y1="184" x2="288" y2="298" stroke="url(#goldGrad)" stroke-width="8" />
+      <ellipse cx="282" cy="306" rx="22" ry="14" transform="rotate(-24 282 306)" fill="url(#goldGrad)" />
+    </g>
+
+    <!-- Steaming Cooking Pot -->
+    <g stroke="#2D0D04" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Left & Right Handles -->
+      <path d="M 142 306 C 118 306, 114 338, 138 344" fill="none" stroke="#2D0D04" stroke-width="11" />
+      <path d="M 142 306 C 118 306, 114 338, 138 344" fill="none" stroke="#C85A32" stroke-width="4" />
+      <path d="M 370 306 C 394 306, 398 338, 374 344" fill="none" stroke="#2D0D04" stroke-width="11" />
+      <path d="M 370 306 C 394 306, 398 338, 374 344" fill="none" stroke="#C85A32" stroke-width="4" />
+
+      <!-- Pot Rim & Body -->
+      <rect x="140" y="286" width="232" height="24" rx="12" fill="#FFF4DC" />
+      <path d="M 150 310 L 362 310 L 348 394 C 345 410, 330 420, 312 420 L 200 420 C 182 420, 167 410, 164 394 Z" fill="url(#potGrad)" />
+      <!-- Golden sheen highlight on pot -->
+      <path d="M 184 328 L 194 396" stroke="#FFD056" stroke-width="8" stroke-linecap="round" opacity="0.75" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "name": "monicas-cook",
+  "version": "1.0.0",
+  "description": "Connect with private chefs and restaurants across Africa and beyond.",
+  "main": "netlify/functions/api.js",
+  "scripts": {
+    "test": "node test-api.js"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}

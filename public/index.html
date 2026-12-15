@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#C85A32" />
+  <title>Monica'sCook — Private Chefs &amp; Local Restaurants</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Monica'sCook" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Monica'sCook" />
+  <meta property="og:title" content="Monica'sCook — Private Chefs &amp; Local Restaurants" />
+  <meta property="og:description" content="Book trusted private chefs and discover nearby local restaurants." />
+  <meta property="og:image" content="/icons/og-share.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Monica'sCook — Private Chefs &amp; Local Restaurants" />
+  <meta name="twitter:description" content="Book trusted private chefs and discover nearby local restaurants." />
+  <meta name="twitter:image" content="/icons/og-share.png" />
+  <link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png" />
+  <link rel="icon" href="/icon-192.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
+  <link rel="stylesheet" href="/styles.css?v=52" />
+  <link rel="stylesheet" href="/national-features.css?v=52" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand-row">
+      <button type="button" class="brand-logo" data-nav="browse">
+        <img src="/icon-192.svg" alt="Monica'sCook Logo" width="32" height="32" class="brand-emblem-img" />
+        <span class="brand-name">Monica'sCook</span>
+      </button>
+      <div class="topbar-actions">
+        <button type="button" id="notifToggleBtn" class="icon-btn topbar-icon-btn" title="Enable real-time notification sounds" aria-label="Notifications">🔔</button>
+        <button type="button" id="installAppBtn" class="btn btn-sm btn-ghost topbar-install-btn" title="Add to Home Screen">📲 <span class="install-label">App</span></button>
+        <button type="button" id="themeToggle" class="icon-btn topbar-icon-btn" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button>
+        <button type="button" id="authHeaderBtn" class="btn btn-sm btn-primary topbar-auth-btn" data-nav="auth">Sign In</button>
+      </div>
+    </div>
+
+    <nav class="nav-strip" aria-label="Main navigation">
+      <button type="button" class="nav-tab active" data-nav="browse">Browse</button>
+      <button type="button" class="nav-tab" data-nav="bookings">Bookings</button>
+      <button type="button" class="nav-tab" data-nav="testimonials">Reviews &amp; Trust</button>
+      <button type="button" class="nav-tab" data-nav="support">Support</button>
+      <button type="button" class="nav-tab" data-nav="account">Account</button>
+    </nav>
+  </header>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <main id="app" class="main-container"></main>
+
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Full screen photo">
+    <div class="lightbox-controls">
+      <button type="button" id="lightboxZoom" class="lightbox-zoom-btn" aria-label="Toggle zoom">Zoom: 1x</button>
+      <button type="button" id="lightboxClose" class="lightbox-close" aria-label="Close photo">&times;</button>
+    </div>
+    <div id="lightboxStage" class="lightbox-stage">
+      <img id="lightboxImg" src="" alt="Full screen view" />
+    </div>
+  </div>
+
+
+  <div id="a2hsModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Add to Home Screen">
+    <div class="card" style="max-width:400px;width:92%;margin:auto;position:relative;text-align:left;">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+        <img src="/icons/icon-192.png" alt="Monica'sCook" width="52" height="52" style="border-radius:50%;object-fit:cover;" />
+        <div>
+          <h3 style="margin:0;">Install Monica'sCook App</h3>
+          <p class="muted" style="margin:2px 0 0;font-size:13px;">Add to your phone's Home Screen for instant access</p>
+        </div>
+      </div>
+      <div id="a2hsBody" style="font-size:14px;line-height:1.5;margin-bottom:14px;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" id="a2hsNativeBtn" class="btn btn-primary hidden">Install Now</button>
+        <button type="button" id="a2hsCloseBtn" class="btn btn-ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=52"></script>
+  <script src="/national-features.js?v=52"></script>
+</body>
+</html>
