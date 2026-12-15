@@ -37,3 +37,21 @@
 .mc-order-delivery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}.mc-delivery-info{min-width:0;padding:13px 14px;border:1px solid #e7d9ca;border-radius:13px;background:linear-gradient(145deg,#fffaf5,#f5eadf);display:flex;flex-direction:column;gap:5px}.mc-delivery-info small{font-size:10px;letter-spacing:.09em;font-weight:900;color:#806f61}.mc-delivery-value{font-size:15px;font-weight:850;line-height:1.35;color:#241b16;overflow-wrap:anywhere}.mc-call-link{color:#075eb5;text-decoration:underline}.mc-order-meta{font-size:14px!important;line-height:1.5}@media(max-width:480px){.mc-order-delivery-grid{grid-template-columns:1fr}.mc-delivery-value{font-size:16px}}
 .mc-ad-carousel{margin:10px 0 14px;position:relative;overflow:hidden}.mc-ad-track{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;padding:4px 2px 12px;-webkit-overflow-scrolling:touch;scrollbar-width:none}.mc-ad-track::-webkit-scrollbar{display:none}.mc-ad-slide{flex:0 0 min(84vw,520px);scroll-snap-align:center;display:flex;align-items:center;gap:12px;min-height:112px;padding:12px;border:1px solid #d9c7b7;border-radius:16px;background:linear-gradient(135deg,#fffaf5,#f2e4d7);color:#281b13;text-decoration:none;box-shadow:0 6px 16px #00000012}.mc-ad-slide img{width:100px;height:82px;object-fit:cover;border-radius:11px}.mc-ad-slide div{display:flex;flex-direction:column;gap:4px;min-width:0}.mc-ad-slide small{font-size:9px;font-weight:900;letter-spacing:.12em;color:#a34c28}.mc-ad-slide strong{font-size:17px;font-weight:900}.mc-ad-slide span{font-size:13px;line-height:1.35}.mc-ad-hint{text-align:center;font-size:10px;color:var(--ink-muted);font-weight:700}
 .mc-booking-switch{display:flex;gap:9px;margin:12px 0}.mc-booking-switch button{flex:1;border:1px solid var(--border);border-radius:12px;padding:12px 10px;background:var(--surface);color:var(--ink);font-weight:900;box-shadow:0 3px 0 #0002}.mc-booking-switch button.active{background:var(--accent);color:#fff}.mc-booking-panes{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}.mc-booking-pane{min-width:0}.mc-booking-panes[data-active="chef"] .restaurant-pane,.mc-booking-panes[data-active="restaurant"] .chef-pane{display:none}@media(min-width:900px){.mc-booking-panes{grid-template-columns:repeat(2,minmax(0,1fr))}.mc-booking-panes .chef-pane,.mc-booking-panes .restaurant-pane{display:block!important}.mc-booking-switch{display:none}}
+
+/* Reset legacy dot rules (".mc-progress span") so the stepper's own spans render correctly */
+.mc-progress span.mc-progress-node{width:36px;height:36px;flex:none;margin:0;border-radius:50%;background:linear-gradient(145deg,#f8fafc,#cbd5e1);border:2px solid #94a3b8;}
+.mc-progress .mc-progress-step.is-done span.mc-progress-node{background:linear-gradient(145deg,#16a66a,#075b3b);border-color:#064e3b;}
+.mc-progress .mc-progress-step.is-current span.mc-progress-node{background:linear-gradient(145deg,#f28a45,#a83d18);border-color:#87300f;}
+.mc-progress span.mc-progress-label{display:block;width:auto;height:auto;flex:none;margin:0;background:none;border:0;border-radius:0;box-shadow:none;}
+.mc-progress span.mc-progress-connector{width:auto;flex:1;height:8px;min-width:10px;margin:14px -1px 0;border:0;border-radius:20px;background:linear-gradient(180deg,#d8dee8,#94a3b8);}
+.mc-progress span.mc-progress-connector.is-done{background:linear-gradient(180deg,#34d399,#047857);}
+@media(max-width:520px){.mc-progress span.mc-progress-node{width:33px;height:33px}}
+/* Fit all six tracking stages on phone screens without sideways scrolling */
+@media(max-width:600px){
+  .mc-progress-wrap{overflow-x:visible;padding:10px 0 6px;margin-left:0;margin-right:0}
+  .mc-progress{min-width:0}
+  .mc-progress-step{flex:1 1 0;min-width:0;gap:6px}
+  .mc-progress span.mc-progress-node{width:28px;height:28px;font-size:12px}
+  .mc-progress span.mc-progress-label{font-size:9px;width:auto;max-width:100%;overflow-wrap:normal;word-break:keep-all;letter-spacing:-.01em}
+  .mc-progress span.mc-progress-connector{flex:0 0 6px;min-width:0;height:6px;margin:11px -3px 0}
+}

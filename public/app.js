@@ -470,28 +470,41 @@ function detectBrowserLocation(silent = true) {
 
 function ensureMcNotificationCenter() {
   if (document.getElementById('mcNotifBell')) return;
-  const bell=document.createElement('button'); bell.id='mcNotifBell'; bell.type='button'; bell.innerHTML='🔔<span id="mcNotifCount" class="mc-notif-count">0</span>';
-  bell.setAttribute('aria-label','Open notifications');
-  bell.style.cssText='position:fixed;right:16px;top:88px;z-index:9998;width:52px;height:52px;border:2px solid #d9cfc4;border-radius:50%;background:#fff;color:#24160f;font-size:23px;box-shadow:0 5px 16px #0002;cursor:pointer;';
-  const panel=document.createElement('section'); panel.id='mcNotifPanel'; panel.style.cssText='display:none;position:fixed;right:12px;top:148px;width:min(370px,calc(100vw - 24px));max-height:70vh;overflow:auto;z-index:9999;background:#fff;color:#211812;border:1px solid #e5d8cc;border-radius:18px;box-shadow:0 18px 50px #0003;padding:14px;';
+  const bell=document.createElement('button'); bell.id='mcNotifBell'; bell.type='button'; bell.className='icon-btn topbar-icon-btn mc-notif-bell';
+  bell.innerHTML='📬<span id="mcNotifCount" class="mc-notif-count" hidden>0</span>';
+  bell.setAttribute('aria-label','Open notifications'); bell.title='Notifications';
+  const panel=document.createElement('section'); panel.id='mcNotifPanel'; panel.className='mc-notif-panel'; panel.style.display='none';
   panel.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:18px">Notifications</strong><button id="mcNotifClose" type="button" style="border:0;background:#f4eee7;border-radius:9px;padding:7px 11px">Close</button></div><div id="mcNotifItems" style="margin-top:12px">Loading…</div>';
-  document.body.append(bell,panel);
-  bell.addEventListener('click',async()=>{panel.style.display=panel.style.display==='block'?'none':'block';if(panel.style.display==='block')await loadMcNotifications();});
+  const actions=document.querySelector('.topbar-actions');
+  if (actions) actions.insertBefore(bell, actions.firstChild); else document.body.append(bell);
+  document.body.append(panel);
+  const placePanel=()=>{const r=bell.getBoundingClientRect();panel.style.top=Math.round(r.bottom+8)+'px';};
+  bell.addEventListener('click',async()=>{const open=panel.style.display!=='block';panel.style.display=open?'block':'none';if(open){placePanel();await loadMcNotifications();}});
   panel.querySelector('#mcNotifClose').addEventListener('click',()=>panel.style.display='none');
+  window.addEventListener('resize',()=>{if(panel.style.display==='block')placePanel();});
+}
+function setMcNotifCount(n){
+  const count=document.getElementById('mcNotifCount'); if(!count)return;
+  const v=Number(n)||0; count.textContent=v>99?'99+':String(v); count.hidden=v<=0;
+}
+async function refreshMcNotifCount(){
+  if(!state.token||!state.user)return;
+  try{const res=await api('get_user_notifications');setMcNotifCount(res.unread);}catch(_e){}
 }
 async function loadMcNotifications(){
   const host=document.getElementById('mcNotifItems'); if(!host||!state.token)return;
   try{
-    const res=await api('get_user_notifications'); const count=document.getElementById('mcNotifCount'); if(count)count.textContent=String(res.unread||0);
+    const res=await api('get_user_notifications'); setMcNotifCount(res.unread);
     const p=res.profile||{}; const avatar=p.photo?`<img src="${String(p.photo).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:'<span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#f1e4d8">👩‍🍳</span>';
     host.innerHTML=(res.notifications||[]).map(n=>`<article style="display:flex;gap:9px;padding:12px 4px;border-bottom:1px solid #eee;opacity:${n.read?'.72':'1'}">${n.senderPhoto?`<img src="${String(n.senderPhoto).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:avatar}<div style="min-width:0"><div style="font-weight:800">${esc(n.senderName||'Monica’sCook')} · ${esc(n.title||'Update')}</div><div style="font-size:13px;line-height:1.4">${esc(n.body||'')}</div><small style="color:#80766e">${n.createdAt?new Date(n.createdAt).toLocaleString():''}</small></div></article>`).join('')||'<p style="color:#766b63">You have no notifications yet.</p>';
-    if((res.notifications||[]).some(n=>!n.read)){await api('mark_notifications_read');if(count)count.textContent='0';}
+    if((res.notifications||[]).some(n=>!n.read)){await api('mark_notifications_read');setMcNotifCount(0);}
   }catch(e){host.textContent=e.message||'Could not load notifications.';}
 }
 
 function updateHeaderUI() {
   ensureMcNotificationCenter();
-  const bell = document.getElementById('mcNotifBell'); if (bell) bell.style.display = state.user ? 'block' : 'none';
+  const bell = document.getElementById('mcNotifBell'); if (bell) bell.style.display = state.user ? '' : 'none';
+  if (!state.user) { setMcNotifCount(0); const p=document.getElementById('mcNotifPanel'); if (p) p.style.display='none'; }
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     const target = btn.getAttribute('data-nav');
     const isCurrent =
@@ -2511,8 +2524,7 @@ window.handleLoginSubmit = async function () {
     localStorage.setItem('mc_token', res.token);
     updateHeaderUI();
     startRealtimeNotificationPolling();
-    setTimeout(loadMcNotifications, 300);
-    setTimeout(loadMcNotifications, 300);
+    setTimeout(refreshMcNotifCount, 300);
     showToast('Welcome back!');
     navigate('browse');
   } catch (err) {
@@ -2833,7 +2845,7 @@ function updateNotifButtonUI() {
   if (!btn) return;
   const muted = localStorage.getItem('mc_notif_sound') === 'off';
   const granted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
-  btn.textContent = muted ? '🔕' : '🔔';
+  btn.textContent = muted ? '🔇' : '🔊';
   btn.title = muted
     ? 'Notification sounds muted (tap to turn on)'
     : granted
@@ -2884,6 +2896,7 @@ function startRealtimeNotificationPolling() {
   if (mcNotifPollTimer) clearInterval(mcNotifPollTimer);
   const poll = async () => {
     if (!state.token || !state.user) return;
+    refreshMcNotifCount();
     try {
       const res = await api('check_notifications');
       const ev = res.latestEvent;
