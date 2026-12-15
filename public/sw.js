@@ -1,4 +1,4 @@
-const CACHE_NAME = 'monicascook-standalone-v51';
+const CACHE_NAME = 'monicascook-standalone-v52';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

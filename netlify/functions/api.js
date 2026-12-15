@@ -1829,9 +1829,15 @@ exports.handler = async (event) => {
         return respond(200,{ok:true,user:sanitizeUser(user),message:`${tier.toUpperCase()} verification pending for ${method==='paid'?'7 days':'30 minutes'}.`});
       }
 
+      case 'admin_get_notification_profile': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const profile=(await getJSON(st.notificationSettings,'profile',{}))||{};
+        return respond(200,{ok:true,profile:{name:profile.name||'Monica’sCook Support',photo:profile.photo||''}});
+      }
       case 'admin_set_notification_profile': {
         if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
-        const name=String(body.name||'').trim().slice(0,80), photo=String(body.photo||'').trim().slice(0,2000);
+        const name=String(body.name||'').trim().slice(0,80), photo=String(body.photo||'').trim();
+        if(photo.length>450000) return respond(400,{ok:false,error:'Profile picture is too large. Please use an image under about 300 KB.'});
         if(!name) return respond(400,{ok:false,error:'Admin display name is required.'});
         if(photo && !/^https:\/\//i.test(photo) && !/^data:image\/(png|jpeg|webp);base64,/i.test(photo)) return respond(400,{ok:false,error:'Use a valid image URL or image data.'});
         const profile={name,photo}; await setJSON(st.notificationSettings,'profile',profile); return respond(200,{ok:true,profile});
