@@ -1,0 +1,30 @@
+Monica'sCook coordinated release — 14 December 2026
+
+IMPORTANT DEPLOYMENT
+- Deploy this Main Website package to the EXISTING Monica'sCook Netlify site that owns the current Netlify Blobs data.
+- Deploy the Admin Dashboard package to the existing Admin Dashboard site.
+- Do not create a new Netlify site/account and do not change the Netlify Blobs store names. Existing mc_* stores are retained; this release adds mc_notifications and mc_notification_settings only.
+- This ZIP does not deploy itself or migrate data. Keep the existing Netlify environment variables, especially ADMIN_PASSCODE, SESSION_SECRET and EmailJS settings.
+
+Included updates
+1. Admin overview: unique registered-user total, chef/client/restaurant counts, suspended/verified counts, open/total reports, gender breakdown and users by country.
+2. Suspended accounts: authenticated API calls are locked, login shows an account-locked message and customer-support action, suspended chefs/restaurants are hidden from browse and new bookings/orders are blocked.
+3. Notification Centre: persistent user notifications, unread badge, welcome-on-registration, welcome-back-on-login, verification pending/active messages, admin-authored notifications, configurable admin sender name and picture.
+4. Verification Centre: Blue/Gold, 3/6 months and Gold lifetime, free/paid waiting periods, private pending state, active badge activation and expiry metadata. Admin approval is manual; payments are not collected on the website.
+5. Recovery support: Admin can issue a 15-minute one-time recovery code for an existing account. Users still need the code and a new password; email-only login is deliberately not enabled because it would allow account takeover.
+6. Restaurant controls: admin Open/Closed switch, public OPEN/CLOSED label and closed restaurants reject new orders.
+7. Orders/bookings: order ownership fallback uses the restaurant's own order index for legacy records; unique order/booking IDs and participant profile IDs are visible in admin records/reports.
+8. Booking view: Chef Bookings and Restaurant Orders are separated into switchable mobile panes and side-by-side desktop panes.
+9. Delivery details: phone, origin and destination are redesigned as larger information cards with tap-to-call.
+10. Customer support: login/registration includes a guest support form; guest tickets appear in Admin Support Conversations.
+11. Advertising: Admin Ad Banner Centre supports up to 20 country-targeted cards; website carousel auto-advances and supports manual swipe. A verification promotion template is provided.
+12. Main banners: existing swipe controls retained.
+13. Rich announcements: code announcements retain HTML/CSS/JavaScript and are rendered in a sandboxed iframe with network access blocked; ordinary HTML announcements retain the safe allowlist renderer.
+14. Admin chat profile viewer: prefetch/cache reduces repeated profile-open waits; full profile history viewer remains available.
+
+Security and implementation notes
+- Account recovery does not grant access from an email address alone. Admin issues a single-use 15-minute code; user must use it with their registered email and choose a new password.
+- Guest support is a ticket submission surfaced in Admin Support Conversations. It is not a live unauthenticated two-way chat portal.
+- Notifications are stored in Netlify Blobs and scoped per user.
+- The announcement code iframe allows inline scripts/styles but blocks network requests, forms, nested frames and access to the parent page.
+- Verification pending is returned to the account owner only. Public profile data receives the verified badge only after activation.

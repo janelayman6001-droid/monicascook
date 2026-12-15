@@ -97,7 +97,9 @@ function stores() {
     menu: getStore('mc_menu_items'),
     orders: getStore('mc_orders'),
     favorites: getStore('mc_favorites'),
-    siteState: getStore('mc_site_state')
+    siteState: getStore('mc_site_state'),
+    notifications: getStore('mc_notifications'),
+    notificationSettings: getStore('mc_notification_settings')
   };
 }
 
@@ -117,6 +119,13 @@ async function getJSON(store, key, fallback = null) {
 async function setJSON(store, key, value) {
   await withTimeout(store.setJSON(key, value), 6000, 'Write');
   return value;
+}
+
+async function addUserNotification(st, userId, notification) {
+  const senderProfile = (await getJSON(st.notificationSettings, 'profile', {})) || {};
+  const list = (await getJSON(st.notifications, `user_${userId}`, [])) || [];
+  list.unshift({ id: `ntf_${crypto.randomBytes(7).toString('hex')}`, createdAt: Date.now(), read: false, senderName: senderProfile.name || 'Monica’sCook Support', senderPhoto: senderProfile.photo || '', ...notification });
+  await setJSON(st.notifications, `user_${userId}`, list.slice(0, 100));
 }
 
 function currencyCodeForCountry(country) {
@@ -413,6 +422,12 @@ exports.handler = async (event) => {
   }
 
   const requireAuth = () => {
+    if (currentUser && currentUser.verification && currentUser.verification.status === 'pending' && Date.now() >= Number(currentUser.verification.pendingUntil || Infinity)) {
+      const v = currentUser.verification;
+      const durationMs = v.duration === 'lifetime' ? null : v.duration === '6m' ? 183*24*60*60*1000 : 92*24*60*60*1000;
+      v.status = 'active'; v.activatedAt = Date.now(); v.expiresAt = durationMs ? Date.now()+durationMs : null;
+      setJSON(st.users,currentUser.id,currentUser).then(async()=>{ const profileStore=currentUser.activeRole==='chef'?st.chefs:currentUser.activeRole==='restaurant'?st.restaurants:st.clients; const prof=await getJSON(profileStore,currentUser.id,{}); await setJSON(profileStore,currentUser.id,{...prof,verified:true,verification:{tier:v.tier,duration:v.duration,expiresAt:v.expiresAt}}); await addUserNotification(st,currentUser.id,{title:'You are verified! ✓',body:`Your ${v.tier==='gold'?'Gold':'Blue'} verification is now active.`,type:'verification_active'}); }).catch(()=>{});
+    }
     if (!currentUser) {
       throw { status: 401, message: 'Authentication required' };
     }
@@ -469,6 +484,7 @@ exports.handler = async (event) => {
 
         await ensureSupportId(st, user);
         await setJSON(st.indexes, `email_${email}`, { userId });
+        await addUserNotification(st, userId, { title: 'Welcome to Monica’sCook! 👋', body: 'Your account is ready. Explore chefs, restaurants and services across Monica’sCook.', type: 'welcome' });
 
         if (initialRole === 'client') {
           const allClients = (await getJSON(st.indexes, 'all_clients', [])) || [];
@@ -653,11 +669,12 @@ exports.handler = async (event) => {
           return respond(401, { ok: false, error: 'Invalid email or password.' });
         }
         if (user.suspended) {
-          return respond(403, { ok: false, error: 'This account has been suspended.' });
+          return respond(403, { ok: false, locked: true, supportId: user.supportId || '', error: '🔒 Your account is locked. You cannot book, order, message or use account services while it is suspended. Please contact Monica’sCook Support and quote your Support ID.' });
         }
 
         user.lastSeenAt = Date.now();
         await ensureSupportId(st, user);
+        await addUserNotification(st, user.id, { title: 'Welcome back! 💚', body: 'We’re happy to see you again. Enjoy your Monica’sCook experience.', type: 'welcome_back' });
 
         const token = signToken({ userId: user.id, exp: Date.now() + 30 * 24 * 3600 * 1000 });
         return respond(200, { ok: true, token, user: sanitizeUser(user) });
@@ -876,7 +893,8 @@ exports.handler = async (event) => {
           deliveryHours: String(body.deliveryHours ?? existing.deliveryHours ?? '').trim(),
           workingDays,
           description: String(body.description ?? existing.description ?? '').trim(),
-          photos
+          photos,
+          isOpen: body.isOpen !== undefined ? Boolean(body.isOpen) : existing.isOpen !== false
         };
 
         await setJSON(st.restaurants, user.id, updated);
@@ -1049,7 +1067,7 @@ exports.handler = async (event) => {
           : 0;
         const enrichedRestaurantReviews = await Promise.all(restaurantReviews.map(async review => {
           const client = review.clientId ? await getJSON(st.clients, review.clientId) : null;
-          return { rating: review.rating, comment: review.comment, createdAt: review.createdAt, clientName: client?.name || 'Customer' };
+          return { ...review, clientName: client?.name || review.clientName || 'Customer', clientProfilePic: client?.profilePic || '' };
         }));
         return respond(200, {
           ok: true,
@@ -1065,6 +1083,8 @@ exports.handler = async (event) => {
           return respond(400, { ok: false, error: 'Cannot book yourself.' });
         }
 
+        const chefOwner = await getJSON(st.users, chefId);
+        if (!chefOwner || chefOwner.suspended) return respond(404, { ok: false, error: 'Chef is not available for booking.' });
         const chef = await recomputeChefStatus(st, chefId);
         if (!chef) return respond(404, { ok: false, error: 'Chef not found.' });
         if (!chef.available) {
@@ -1337,6 +1357,16 @@ exports.handler = async (event) => {
         return respond(200, { ok: true, review, chef: updatedChef });
       }
 
+      case 'guest_support_message': {
+        const name=String(body.name||'').trim().slice(0,100), email=String(body.email||'').trim().toLowerCase().slice(0,180), message=String(body.message||'').trim().slice(0,1500);
+        if(!name||!email.includes('@')||message.length<5) return respond(400,{ok:false,error:'Enter your name, a valid email and a message of at least 5 characters.'});
+        const guestId=`guest_${crypto.randomBytes(7).toString('hex')}`;
+        await setJSON(st.support,`guest_meta_${guestId}`,{name,email,createdAt:Date.now(),guest:true});
+        await setJSON(st.support,`thread_${guestId}`,[{id:`sup_${crypto.randomBytes(6).toString('hex')}`,sender:'user',text:message,createdAt:Date.now()}]);
+        const ids=(await getJSON(st.indexes,'support_threads',[]))||[];ids.unshift(guestId);await setJSON(st.indexes,'support_threads',[...new Set(ids)].slice(0,1000));
+        return respond(200,{ok:true,ticketId:guestId,message:'Your message has been sent to Monica’sCook Support. Keep your ticket ID for reference.'});
+      }
+
       case 'get_support_thread': {
         const user = requireAuth();
         const thread = (await getJSON(st.support, `thread_${user.id}`, [])) || [];
@@ -1466,15 +1496,14 @@ exports.handler = async (event) => {
         if (!chef) return respond(404, { ok: false, error: 'Chef not found.' });
 
         const allReports = (await getJSON(st.reports, 'all_reports', [])) || [];
+        const recentBookingIds = (await getJSON(st.indexes, `client_bookings_${user.id}`, [])) || [];
+        let relatedBooking = null;
+        for (const bid of recentBookingIds.slice(0, 30)) { const candidate = await getJSON(st.bookings, bid); if (candidate && candidate.chefId === chefId) { relatedBooking = candidate; break; } }
         const report = {
           id: `rep_${crypto.randomBytes(6).toString('hex')}`,
-          chefId,
-          chefName: chef.name,
-          reporterId: user.id,
-          reporterSupportId: user.supportId,
-          reason: cleanReason,
-          status: 'open',
-          createdAt: Date.now()
+          chefId, chefName: chef.name, reporterId: user.id, reporterSupportId: user.supportId,
+          reporterEmail: user.email || '', relatedBookingId: relatedBooking?.id || '',
+          relatedBookingStatus: relatedBooking?.status || '', reason: cleanReason, status: 'open', createdAt: Date.now()
         };
         allReports.unshift(report);
         await setJSON(st.reports, 'all_reports', allReports);
@@ -1698,12 +1727,15 @@ exports.handler = async (event) => {
         const conversations = [];
         for (const uid of threadUserIds) {
           const u = await getJSON(st.users, uid);
+          const guestMeta = !u ? await getJSON(st.support, `guest_meta_${uid}`, {}) : {};
           const messages = (await getJSON(st.support, `thread_${uid}`, [])) || [];
           conversations.push({
             userId: uid,
-            email: u?.email || uid,
+            email: u?.email || guestMeta?.email || uid,
+            guestName: guestMeta?.name || '',
+            guest: Boolean(guestMeta?.guest),
             supportId: u?.supportId || '',
-            role: u?.activeRole || 'user',
+            role: u?.activeRole || (guestMeta?.guest ? 'Guest' : 'user'),
             messages,
             lastMessage: messages.length ? messages[messages.length - 1] : null
           });
@@ -1741,6 +1773,85 @@ exports.handler = async (event) => {
         }
         await recomputeChefStatus(st, rep.chefId);
         return respond(200, { ok: true, report: rep });
+      }
+
+      case 'get_user_notifications': {
+        const user = requireAuth();
+        const notifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
+        return respond(200, { ok: true, notifications, unread: notifications.filter(n => !n.read).length, profile: (await getJSON(st.notificationSettings, 'profile', {})) || {} });
+      }
+      case 'mark_notifications_read': {
+        const user = requireAuth();
+        const notifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        for (const n of notifications) if (!ids.length || ids.includes(n.id)) n.read = true;
+        await setJSON(st.notifications, `user_${user.id}`, notifications);
+        return respond(200, { ok: true });
+      }
+      case 'admin_get_platform_stats': {
+        if (!verifyAdmin(event, body)) return respond(403, { ok: false, error: 'Invalid admin passcode.' });
+        const [chefIds, clientIds, restaurantIds, reportList] = await Promise.all([getJSON(st.indexes, 'all_chefs', []), getJSON(st.indexes, 'all_clients', []), getJSON(st.indexes, 'all_restaurants', []), getJSON(st.reports, 'all_reports', [])]);
+        const ids = [...new Set([...(chefIds||[]), ...(clientIds||[]), ...(restaurantIds||[])])];
+        const profiles = await Promise.all(ids.map(async id => {
+          const u = await getJSON(st.users, id);
+          const [c, cl, r] = await Promise.all([getJSON(st.chefs,id),getJSON(st.clients,id),getJSON(st.restaurants,id)]);
+          return { user:u, profile:(u?.activeRole==='chef'?c:u?.activeRole==='restaurant'?r:cl)||c||r||cl||{} };
+        }));
+        const countries = {}, genders = { male:0, female:0, other:0, notSet:0 };
+        for (const x of profiles) {
+          const country = String(x.profile.country || x.user?.country || 'Not set').trim() || 'Not set'; countries[country] = (countries[country] || 0) + 1;
+          const g = String(x.profile.gender || x.user?.gender || '').trim().toLowerCase();
+          if (g === 'male') genders.male++; else if (g === 'female') genders.female++; else if (g) genders.other++; else genders.notSet++;
+        }
+        const users = profiles.map(x=>x.user).filter(Boolean);
+        return respond(200,{ok:true,totals:{users:users.length,chefs:(chefIds||[]).length,clients:(clientIds||[]).length,restaurants:(restaurantIds||[]).length,suspended:users.filter(u=>u.suspended).length,verified:users.filter(u=>u.verification?.status==='active').length,openReports:(reportList||[]).filter(r=>r.status==='open').length,reports:(reportList||[]).length},countries,genders});
+      }
+      case 'admin_issue_recovery_code': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const userId=String(body.userId||''); const user=await getJSON(st.users,userId);
+        if(!user) return respond(404,{ok:false,error:'User not found.'});
+        const code=String(crypto.randomInt(100000,1000000)); user.resetCode=code; user.resetExpiresAt=Date.now()+15*60*1000; await setJSON(st.users,user.id,user);
+        return respond(200,{ok:true,email:user.email,code,expiresInMinutes:15,message:'One-time recovery code issued. Share it with the account owner through your verified support conversation.'});
+      }
+
+      case 'admin_set_verification': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const query=String(body.userQuery||'').trim(); let userId=query;
+        if(query.includes('@')) { const idx=await getJSON(st.indexes,`email_${query.toLowerCase()}`); userId=idx?.userId; }
+        else if(/^[A-Z]{2}\d{8}$/i.test(query)) { const idx=await getJSON(st.indexes,`support_${query.toUpperCase()}`); userId=idx?.userId; }
+        const user=await getJSON(st.users,userId); if(!user) return respond(404,{ok:false,error:'User not found.'});
+        const tier=body.tier==='gold'?'gold':'blue', duration=['3m','6m','lifetime'].includes(body.duration)?body.duration:'3m', method=body.method==='paid'?'paid':'free';
+        if(tier==='blue'&&duration==='lifetime') return respond(400,{ok:false,error:'Lifetime verification is available for Gold only.'});
+        const pendingMs=method==='paid'?7*24*60*60*1000:30*60*1000;
+        user.verification={tier,duration,method,price:Math.max(0,Number(body.price||0)),status:'pending',requestedAt:Date.now(),pendingUntil:Date.now()+pendingMs,expiresAt:null};
+        await setJSON(st.users,user.id,user);
+        await addUserNotification(st,user.id,{title:'Verification request received',body:`Your ${tier==='gold'?'Gold':'Blue'} verification is pending. We’ll update you when the review period is complete.`,type:'verification_pending'});
+        return respond(200,{ok:true,user:sanitizeUser(user),message:`${tier.toUpperCase()} verification pending for ${method==='paid'?'7 days':'30 minutes'}.`});
+      }
+
+      case 'admin_set_notification_profile': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const name=String(body.name||'').trim().slice(0,80), photo=String(body.photo||'').trim().slice(0,2000);
+        if(!name) return respond(400,{ok:false,error:'Admin display name is required.'});
+        if(photo && !/^https:\/\//i.test(photo) && !/^data:image\/(png|jpeg|webp);base64,/i.test(photo)) return respond(400,{ok:false,error:'Use a valid image URL or image data.'});
+        const profile={name,photo}; await setJSON(st.notificationSettings,'profile',profile); return respond(200,{ok:true,profile});
+      }
+      case 'admin_send_notification': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const title=String(body.title||'').trim().slice(0,120), message=String(body.message||'').trim().slice(0,1000), target=String(body.target||'all');
+        if(!title||!message) return respond(400,{ok:false,error:'Title and message are required.'});
+        const [profile,chefIds,clientIds,restaurantIds]=await Promise.all([getJSON(st.notificationSettings,'profile',{name:'Monica’sCook Support',photo:''}),getJSON(st.indexes,'all_chefs',[]),getJSON(st.indexes,'all_clients',[]),getJSON(st.indexes,'all_restaurants',[])]);
+        let ids=[...new Set([...(chefIds||[]),...(clientIds||[]),...(restaurantIds||[])])];
+        if(target!=='all') ids=ids.filter(id=>target==='chefs'?(chefIds||[]).includes(id):target==='clients'?(clientIds||[]).includes(id):(restaurantIds||[]).includes(id));
+        for(const id of ids) await addUserNotification(st,id,{title,body:message,type:'admin',senderName:profile.name,senderPhoto:profile.photo});
+        return respond(200,{ok:true,sent:ids.length});
+      }
+      case 'admin_toggle_restaurant_open': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const userId=String(body.userId||''), profile=await getJSON(st.restaurants,userId);
+        if(!profile) return respond(404,{ok:false,error:'Restaurant not found.'});
+        profile.isOpen=Boolean(body.isOpen); profile.openStatusUpdatedAt=Date.now(); await setJSON(st.restaurants,userId,profile);
+        return respond(200,{ok:true,restaurant:profile});
       }
 
       case 'check_notifications': {
@@ -1811,6 +1922,9 @@ exports.handler = async (event) => {
           }
         }
 
+        const storedNotifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
+        const unreadNotification = storedNotifications.find(n => !n.read);
+        if (unreadNotification && (!latestEvent || Number(unreadNotification.createdAt||0) > latestEvent.ts)) latestEvent = { key: unreadNotification.id, ts: unreadNotification.createdAt, title: unreadNotification.title, body: unreadNotification.body, view: 'notifications' };
         return respond(200, { ok: true, latestEvent });
       }
 
@@ -1824,6 +1938,7 @@ exports.handler = async (event) => {
           state: {
             emergency: matchesTarget(siteState.emergency) ? (siteState.emergency || null) : null,
             goodNews: matchesTarget(siteState.goodNews) ? (siteState.goodNews || null) : null,
+            ads: (Array.isArray(siteState.ads) ? siteState.ads : []).filter(ad => ad.enabled !== false && matchesTarget(ad)),
             hotfix: siteState.hotfix || { css: '', js: '', version: 0 },
             countryTarget: siteState.countryTarget || 'All Countries',
             updatedAt: siteState.updatedAt || null
@@ -1845,8 +1960,8 @@ exports.handler = async (event) => {
           next.emergency = x && x.enabled ? {
             enabled: true, title: String(x.title || 'Emergency Alert').slice(0, 120),
             message: String(x.message || '').slice(0, 1200),
-            contentType: x.contentType === 'html' ? 'html' : 'text',
-            html: x.contentType === 'html' ? String(x.html || '').slice(0, 12000) : '',
+            contentType: ['html','code'].includes(x.contentType) ? x.contentType : 'text',
+            html: ['html','code'].includes(x.contentType) ? String(x.html || '').slice(0, 12000) : '',
             countryTarget: String(x.countryTarget || body.countryTarget || 'All Countries'),
             pinned: Boolean(x.pinned), dismissible: x.dismissible !== false, updatedAt: Date.now()
           } : null;
@@ -1856,11 +1971,15 @@ exports.handler = async (event) => {
           next.goodNews = x && x.enabled ? {
             enabled: true, title: String(x.title || 'Good News').slice(0, 120),
             message: String(x.message || '').slice(0, 1200),
-            contentType: x.contentType === 'html' ? 'html' : 'text',
-            html: x.contentType === 'html' ? String(x.html || '').slice(0, 12000) : '',
+            contentType: ['html','code'].includes(x.contentType) ? x.contentType : 'text',
+            html: ['html','code'].includes(x.contentType) ? String(x.html || '').slice(0, 12000) : '',
             countryTarget: String(x.countryTarget || body.countryTarget || 'All Countries'),
             pinned: Boolean(x.pinned), dismissible: x.dismissible !== false, updatedAt: Date.now()
           } : null;
+        }
+        if (body.ads !== undefined) {
+          if (!Array.isArray(body.ads) || body.ads.length > 20) return respond(400,{ok:false,error:'Provide up to 20 ad banners.'});
+          next.ads = body.ads.map((ad,i)=>({id:String(ad.id||`ad_${i+1}`).slice(0,60),title:String(ad.title||'Advertisement').slice(0,120),message:String(ad.message||'').slice(0,500),imageUrl:/^https:\/\//i.test(String(ad.imageUrl||''))?String(ad.imageUrl).slice(0,1500):'',link:/^https:\/\//i.test(String(ad.link||''))?String(ad.link).slice(0,1500):'',countryTarget:String(ad.countryTarget||body.countryTarget||'All Countries'),enabled:ad.enabled!==false,updatedAt:Date.now()}));
         }
         if (body.countryTarget !== undefined) next.countryTarget = String(body.countryTarget || 'All Countries');
         if (body.hotfix !== undefined) {
@@ -1927,6 +2046,7 @@ exports.handler = async (event) => {
         const restaurant = await getJSON(st.restaurants, restaurantId);
         const restaurantOwner = await getJSON(st.users, restaurantId);
         if (!restaurant || !restaurantOwner || restaurantOwner.suspended) return respond(404, { ok: false, error: 'Restaurant not found.' });
+        if (restaurant.isOpen === false) return respond(409, { ok:false, error:'This restaurant is currently closed and is not accepting new orders.' });
         if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) return respond(400, { ok: false, error: 'Select at least one menu item.' });
         const clientPhone = String(body.phone || '').trim().slice(0, 32);
         const destination = String(body.destination || '').trim().slice(0, 240);
@@ -1982,7 +2102,8 @@ exports.handler = async (event) => {
         const user = requireAuth();
         const order = await getJSON(st.orders, String(body.orderId || ''));
         if (!order) return respond(404, { ok: false, error: 'Order not found.' });
-        const isRestaurant = order.restaurantId === user.id;
+        const restaurantOrderIds = order.restaurantId === user.id ? [] : ((await getJSON(st.indexes, `restaurant_orders_${user.id}`, [])) || []);
+        const isRestaurant = order.restaurantId === user.id || restaurantOrderIds.includes(order.id);
         const isClient = order.clientId === user.id;
         if (!isRestaurant && !isClient) return respond(403, { ok: false, error: 'Not authorized for this order.' });
         const next = String(body.status || '');
@@ -2008,7 +2129,8 @@ exports.handler = async (event) => {
         const orderId = String(body.orderId || '').trim();
         const order = await getJSON(st.orders, orderId);
         if (!order) return respond(404, { ok: false, error: 'Order not found.' });
-        if (![order.clientId, order.restaurantId].includes(user.id)) return respond(403, { ok: false, error: 'You are not part of this order.' });
+        const restaurantOrderIds = order.restaurantId === user.id ? [] : ((await getJSON(st.indexes, `restaurant_orders_${user.id}`, [])) || []);
+        if (![order.clientId, order.restaurantId].includes(user.id) && !restaurantOrderIds.includes(order.id)) return respond(403, { ok: false, error: 'You are not part of this order.' });
         const messageText = String(body.text || '').trim().slice(0, 1200);
         if (!messageText) return respond(400, { ok: false, error: 'Write a message before sending.' });
         order.messages = Array.isArray(order.messages) ? order.messages : [];
@@ -2032,7 +2154,7 @@ exports.handler = async (event) => {
         if (!Number.isInteger(rating) || rating < 1 || rating > 5) return respond(400, { ok: false, error: 'Choose a rating from 1 to 5 stars.' });
         if (!comment) return respond(400, { ok: false, error: 'Please write a short review.' });
         const reviews = (await getJSON(st.reviews, `restaurant_${order.restaurantId}`, [])) || [];
-        reviews.unshift({ id: `rr_${crypto.randomBytes(7).toString('hex')}`, orderId, restaurantId: order.restaurantId, clientId: user.id, rating, comment, createdAt: Date.now() });
+        reviews.unshift({ id: `rr_${crypto.randomBytes(7).toString('hex')}`, orderId, restaurantId: order.restaurantId, clientId: user.id, clientName: order.clientName || user.email, rating, comment, createdAt: Date.now() });
         await setJSON(st.reviews, `restaurant_${order.restaurantId}`, reviews.slice(0, 2000));
         order.reviewed = true; order.reviewedAt = Date.now(); order.updatedAt = Date.now();
         await setJSON(st.orders, order.id, order);
@@ -2087,7 +2209,7 @@ exports.handler = async (event) => {
     }
   } catch (err) {
     if (err && err.status) {
-      return respond(err.status, { ok: false, error: err.message });
+      return respond(err.status, { ok: false, locked: Boolean(currentUser && currentUser.suspended), supportId: currentUser?.supportId || '', error: currentUser?.suspended ? '🔒 Your account is locked. Please contact Monica’sCook Support to request a review.' : err.message });
     }
     console.error('API Error:', err);
     return respond(500, { ok: false, error: 'Internal server error.' });
@@ -2103,7 +2225,9 @@ function sanitizeUser(user) {
     activeRole: user.activeRole || 'client',
     emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt || null,
-    lastSeenAt: user.lastSeenAt
+    lastSeenAt: user.lastSeenAt,
+    suspended: Boolean(user.suspended),
+    verification: user.verification || null
   };
 }
 

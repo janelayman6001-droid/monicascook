@@ -61,8 +61,13 @@ async function api(action, payload = {}) {
       throw new Error(`Invalid response from server (${res.status})`);
     }
     if (!res.ok || !data.ok) {
+      if (data.locked) {
+        state.token=''; state.user=null; localStorage.removeItem('mc_token');
+        const app=document.getElementById('app');
+        if(app) app.innerHTML=`<section style="max-width:560px;margin:32px auto;padding:28px;border:2px solid #b91c1c;border-radius:20px;background:#fff7f7;color:#241414;text-align:center"><div style="font-size:48px">🔒</div><h2>Account Locked</h2><p>${esc(data.error||'Your account has been locked.')}</p><p>Support ID: <strong>${esc(data.supportId||'Not available')}</strong></p><button class="mc-neon-btn" onclick="openGuestSupportModal()">Contact Customer Support</button></section>`;
+      }
       const err = new Error(data.error || `Request failed (${res.status})`);
-      err.status = res.status;
+      err.status = res.status; err.locked=Boolean(data.locked);
       throw err;
     }
     return data;
@@ -350,7 +355,8 @@ function makeSocialVerifiedBadge(fillColor, label, titleText) {
 function renderCheckmarks(chef) {
   let html = '';
   if (chef.verified) {
-    html += makeSocialVerifiedBadge('var(--verified-blue)', 'Verified', 'Verified Chef (5+ reviews, 4.5+ stars)');
+    const isGold = chef.verification?.tier === 'gold';
+    html += makeSocialVerifiedBadge(isGold ? '#d4a017' : 'var(--verified-blue)', isGold ? 'Gold Verified' : 'Verified', isGold ? 'Gold Verified Member' : 'Blue Verified Member');
   }
   if (chef.elite) {
     html += makeSocialVerifiedBadge('var(--elite-gold)', 'Elite', 'Elite Chef');
@@ -462,7 +468,30 @@ function detectBrowserLocation(silent = true) {
   );
 }
 
+function ensureMcNotificationCenter() {
+  if (document.getElementById('mcNotifBell')) return;
+  const bell=document.createElement('button'); bell.id='mcNotifBell'; bell.type='button'; bell.innerHTML='🔔<span id="mcNotifCount" class="mc-notif-count">0</span>';
+  bell.setAttribute('aria-label','Open notifications');
+  bell.style.cssText='position:fixed;right:16px;top:88px;z-index:9998;width:52px;height:52px;border:2px solid #d9cfc4;border-radius:50%;background:#fff;color:#24160f;font-size:23px;box-shadow:0 5px 16px #0002;cursor:pointer;';
+  const panel=document.createElement('section'); panel.id='mcNotifPanel'; panel.style.cssText='display:none;position:fixed;right:12px;top:148px;width:min(370px,calc(100vw - 24px));max-height:70vh;overflow:auto;z-index:9999;background:#fff;color:#211812;border:1px solid #e5d8cc;border-radius:18px;box-shadow:0 18px 50px #0003;padding:14px;';
+  panel.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:18px">Notifications</strong><button id="mcNotifClose" type="button" style="border:0;background:#f4eee7;border-radius:9px;padding:7px 11px">Close</button></div><div id="mcNotifItems" style="margin-top:12px">Loading…</div>';
+  document.body.append(bell,panel);
+  bell.addEventListener('click',async()=>{panel.style.display=panel.style.display==='block'?'none':'block';if(panel.style.display==='block')await loadMcNotifications();});
+  panel.querySelector('#mcNotifClose').addEventListener('click',()=>panel.style.display='none');
+}
+async function loadMcNotifications(){
+  const host=document.getElementById('mcNotifItems'); if(!host||!state.token)return;
+  try{
+    const res=await api('get_user_notifications'); const count=document.getElementById('mcNotifCount'); if(count)count.textContent=String(res.unread||0);
+    const p=res.profile||{}; const avatar=p.photo?`<img src="${String(p.photo).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:'<span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#f1e4d8">👩‍🍳</span>';
+    host.innerHTML=(res.notifications||[]).map(n=>`<article style="display:flex;gap:9px;padding:12px 4px;border-bottom:1px solid #eee;opacity:${n.read?'.72':'1'}">${n.senderPhoto?`<img src="${String(n.senderPhoto).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:avatar}<div style="min-width:0"><div style="font-weight:800">${esc(n.senderName||'Monica’sCook')} · ${esc(n.title||'Update')}</div><div style="font-size:13px;line-height:1.4">${esc(n.body||'')}</div><small style="color:#80766e">${n.createdAt?new Date(n.createdAt).toLocaleString():''}</small></div></article>`).join('')||'<p style="color:#766b63">You have no notifications yet.</p>';
+    if((res.notifications||[]).some(n=>!n.read)){await api('mark_notifications_read');if(count)count.textContent='0';}
+  }catch(e){host.textContent=e.message||'Could not load notifications.';}
+}
+
 function updateHeaderUI() {
+  ensureMcNotificationCenter();
+  const bell = document.getElementById('mcNotifBell'); if (bell) bell.style.display = state.user ? 'block' : 'none';
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     const target = btn.getAttribute('data-nav');
     const isCurrent =
@@ -755,7 +784,8 @@ function renderBrowseListOnly() {
             </div>
             <div class="listing-body">
               <div class="name-line">
-                <span class="name-text">${esc(r.name)}</span>
+                <span class="name-text">${esc(r.name)}</span> ${renderCheckmarks(r)}
+                <span class="mc-restaurant-open-pill ${r.isOpen === false ? 'closed' : 'open'}">${r.isOpen === false ? 'CLOSED' : 'OPEN'}</span>
               </div>
               <div class="muted" style="margin-top:3px;">
                 ${esc(r.location || r.country)}${distText}
@@ -1083,8 +1113,8 @@ async function renderRestaurantDetail(restaurantId) {
         ${r.online ? `<span class="hero-online-dot" title="Online now"></span>` : ''}
       </div>
 
-      <h1 class="hero-name">${esc(r.name)}</h1>
-      <p class="hero-sub">${esc(r.country)} · ${Number(r.reviewCount||0)>0?`⭐ ${esc(r.averageRating)} (${Number(r.reviewCount)} reviews)`:`No reviews yet`}</p>
+      <h1 class="hero-name">${esc(r.name)} ${renderCheckmarks(r)}</h1>
+      <p class="hero-sub">${r.isOpen === false ? '<strong style="color:#b91c1c">CLOSED</strong> · ' : '<strong style="color:#15803d">OPEN</strong> · '}${esc(r.country)} · ${Number(r.reviewCount||0)>0?`⭐ ${esc(r.averageRating)} (${Number(r.reviewCount)} reviews)`:`No reviews yet`}</p>
     </div>
 
     ${
@@ -1664,9 +1694,10 @@ async function renderAccount(skipBgRefresh = false) {
 
       <h1 class="hero-name">
         <span>${esc(activeProfile.name || state.user.email)}</span>
-        ${active === 'chef' ? renderCheckmarks(activeProfile) : ''}
+        ${activeProfile.verified ? renderCheckmarks(activeProfile) : ''}
       </h1>
       <p class="hero-sub">${esc(state.user.email)} • Active role: ${esc(active.toUpperCase())}</p>
+      ${state.user.verification?.status === 'pending' ? `<div class="mc-verification-pending">⏳ Verification pending · ${esc(String(state.user.verification.tier||'blue').toUpperCase())} · Your request is being processed. Only you can see this notice.</div>` : ''}
       ${
         active === 'chef'
           ? `<div style="margin-top:8px;">
@@ -2380,7 +2411,7 @@ function renderAuth() {
             <button type="button" class="mc-neon-btn" onclick="handleLoginSubmit()">LOGIN</button>
 
             <div style="margin-top:14px;font-size:12px;color:var(--card-sub);">
-              Don't have an account? <a class="mc-auth-link" onclick="flipAuthCard(true)">Sign Up</a>
+              Don't have an account? <a class="mc-auth-link" onclick="flipAuthCard(true)">Sign Up</a><br><a class="mc-auth-link" onclick="openGuestSupportModal()">Need help? Contact Customer Support</a>
             </div>
           </div>
 
@@ -2410,7 +2441,7 @@ function renderAuth() {
               <button type="button" class="mc-pass-toggle" onclick="togglePassVis('regPassword')">👁</button>
             </div>
 
-            <button type="button" class="mc-neon-btn" onclick="handleRegisterSubmit()">CREATE ACCOUNT</button>
+            <button type="button" class="mc-neon-btn" onclick="handleRegisterSubmit()">CREATE ACCOUNT</button><div style="margin-top:10px;font-size:12px"><a class="mc-auth-link" onclick="openGuestSupportModal()">Need help? Contact Customer Support</a></div>
 
             <div style="margin-top:12px;font-size:12px;color:var(--card-sub);">
               Already have an account? <a class="mc-auth-link" onclick="flipAuthCard(false)">Login</a>
@@ -2461,6 +2492,14 @@ window.togglePassVis = function (inputId) {
   if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
 };
 
+window.openGuestSupportModal = function(){
+  document.getElementById('mcGuestSupportModal')?.remove();
+  const modal=document.createElement('div');modal.id='mcGuestSupportModal';modal.className='lightbox';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
+  modal.innerHTML=`<form id="mcGuestSupportForm" class="card" style="width:min(460px,94vw);margin:auto;text-align:left"><h2>Contact Customer Support</h2><p class="muted">Tell us what is going wrong. You do not need to log in.</p><label class="form-label">Your name</label><input class="input" name="name" required maxlength="100"><label class="form-label">Your email</label><input class="input" name="email" type="email" required maxlength="180"><label class="form-label">How can we help?</label><textarea class="input" name="message" rows="4" required minlength="5" maxlength="1500"></textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-ghost" id="mcGuestSupportClose">Close</button><button type="submit" class="btn btn-primary">Send Message</button></div><p id="mcGuestSupportResult" class="muted small"></p></form>`;
+  document.body.appendChild(modal);modal.querySelector('#mcGuestSupportClose').onclick=()=>modal.remove();
+  modal.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,btn=f.querySelector('[type=submit]'),result=f.querySelector('#mcGuestSupportResult');btn.disabled=true;try{const r=await api('guest_support_message',{name:f.elements.name.value,email:f.elements.email.value,message:f.elements.message.value});result.textContent=`${r.message} Ticket: ${r.ticketId}`;f.reset();}catch(err){result.textContent=err.message;}finally{btn.disabled=false;}};
+};
+
 window.handleLoginSubmit = async function () {
   try {
     const res = await api('login', {
@@ -2472,10 +2511,15 @@ window.handleLoginSubmit = async function () {
     localStorage.setItem('mc_token', res.token);
     updateHeaderUI();
     startRealtimeNotificationPolling();
+    setTimeout(loadMcNotifications, 300);
+    setTimeout(loadMcNotifications, 300);
     showToast('Welcome back!');
     navigate('browse');
   } catch (err) {
-    showToast(err.message);
+    if (err.status === 403 && /account is locked|suspended/i.test(err.message)) {
+      const app=document.getElementById('app');
+      app.innerHTML=`<section style="max-width:560px;margin:32px auto;padding:28px;border:2px solid #b91c1c;border-radius:20px;background:#fff7f7;color:#241414;text-align:center"><div style="font-size:48px">🔒</div><h2>Account Locked</h2><p>${esc(err.message)}</p><p><strong>Please contact Customer Support to request a review.</strong></p><button class="mc-neon-btn" onclick="navigate('auth')">Back to Login</button></section>`;
+    } else showToast(err.message);
   }
 };
 
