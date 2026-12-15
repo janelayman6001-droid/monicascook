@@ -1784,3 +1784,28 @@ a,
 .mc-notif-count[hidden]{display:none!important}
 .mc-notif-panel{position:fixed;right:12px;top:72px;width:min(370px,calc(100vw - 24px));max-height:70vh;overflow:auto;z-index:9999;background:#fff;color:#211812;border:1px solid #e5d8cc;border-radius:18px;box-shadow:0 18px 50px #0003;padding:14px}
 @media (max-width:420px){.topbar-actions{gap:4px}.topbar-install-btn .install-label{display:none}}
+
+/* Notification Center: list → open message */
+.mc-notif-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #f0e6dc}
+.mc-notif-head>strong{font-size:18px}
+.mc-notif-head-actions{display:flex;align-items:center;gap:6px}
+.mc-notif-link{border:0;background:none;color:#b4531a;font-weight:800;font-size:13px;padding:6px 4px;cursor:pointer}
+.mc-notif-close{border:0;background:#f4eee7;border-radius:9px;padding:6px 10px;cursor:pointer;font-weight:800}
+.mc-notif-items{margin-top:6px}
+.mc-notif-empty{color:#766b63;padding:18px 4px;text-align:center}
+.mc-notif-item{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #f1e9e1;padding:11px 6px;cursor:pointer;color:inherit;font:inherit;border-radius:10px;position:relative}
+.mc-notif-item:hover,.mc-notif-item:focus-visible{background:#fbf5ef}
+.mc-notif-item.is-unread{background:#fff6ec}
+.mc-notif-avatar{flex:none;border-radius:50%;object-fit:cover;background:#f1e4d8}
+.mc-notif-avatar-fallback{display:grid;place-items:center;color:#7a3b12;font-weight:900}
+.mc-notif-text{display:flex;flex-direction:column;min-width:0;gap:2px;flex:1}
+.mc-notif-sender{font-weight:900;font-size:14px}
+.mc-notif-title{font-weight:700;font-size:13px}
+.mc-notif-preview{font-size:12.5px;color:#5f554e;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mc-notif-text small,.mc-notif-detail-head small{color:#80766e;font-size:11.5px}
+.mc-notif-item:not(.is-unread) .mc-notif-sender,.mc-notif-item:not(.is-unread) .mc-notif-title{font-weight:600}
+.mc-notif-dot{flex:none;width:10px;height:10px;border-radius:50%;background:#dc2626;margin-top:6px}
+.mc-notif-detail{padding:4px 2px}
+.mc-notif-detail-head{display:flex;align-items:center;gap:12px;margin:8px 0 10px}
+.mc-notif-detail-title{margin:4px 0 8px;font-size:17px}
+.mc-notif-detail-body{white-space:pre-wrap;line-height:1.5;font-size:14px;margin-bottom:14px;word-break:break-word}

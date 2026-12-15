@@ -128,6 +128,91 @@ async function addUserNotification(st, userId, notification) {
   await setJSON(st.notifications, `user_${userId}`, list.slice(0, 100));
 }
 
+// Never let a notification failure break the action that triggered it.
+async function safeNotify(st, userId, notification) {
+  if (!userId) return;
+  try { await addUserNotification(st, userId, notification); } catch (err) { console.error('Notification error:', err && err.message); }
+}
+
+function announcementEnabled(x) {
+  if (!x || typeof x !== 'object') return false;
+  if (x.enabled === false || x.enabled === 'false' || x.active === false) return false;
+  return Boolean(x.enabled) || Boolean(String(x.message || x.html || '').trim());
+}
+
+function plainTextFromHTML(html) {
+  return String(html || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeAudience(target) {
+  const t = String(target || 'all').trim().toLowerCase();
+  if (['chef', 'chefs'].includes(t)) return 'chefs';
+  if (['client', 'clients', 'customer', 'customers'].includes(t)) return 'clients';
+  if (['restaurant', 'restaurants'].includes(t)) return 'restaurants';
+  return 'all';
+}
+
+// Admin and Command Center posts are stored once in a shared list instead of being
+// copied into every member's inbox, so sending is instant regardless of member count.
+async function addBroadcastNotification(st, notification) {
+  const profile = (await getJSON(st.notificationSettings, 'profile', {})) || {};
+  const list = (await getJSON(st.notifications, 'broadcasts', [])) || [];
+  const item = {
+    id: `bc_${crypto.randomBytes(7).toString('hex')}`,
+    createdAt: Date.now(),
+    senderName: profile.name || 'Monica’sCook Support',
+    senderPhoto: profile.photo || '',
+    audience: 'all',
+    countryTarget: 'All Countries',
+    type: 'admin',
+    ...notification
+  };
+  item.audience = normalizeAudience(item.audience);
+  list.unshift(item);
+  await setJSON(st.notifications, 'broadcasts', list.slice(0, 200));
+  return item;
+}
+
+function broadcastMatchesUser(b, user, country) {
+  const roles = Array.isArray(user.roles) ? user.roles : ['client'];
+  if (b.audience === 'chefs' && !roles.includes('chef')) return false;
+  if (b.audience === 'clients' && !roles.includes('client')) return false;
+  if (b.audience === 'restaurants' && !roles.includes('restaurant')) return false;
+  const target = String(b.countryTarget || 'All Countries');
+  if (target && target !== 'All Countries' && country && target.toLowerCase() !== String(country).toLowerCase()) return false;
+  // New members see posts from the two weeks before they joined, not the whole history.
+  const joined = Number(user.createdAt || 0);
+  if (joined && Number(b.createdAt || 0) < joined - 14 * 24 * 60 * 60 * 1000) return false;
+  return true;
+}
+
+async function loadUserNotifications(st, user) {
+  const [personal, broadcasts, readState, profile, client, chef, restaurant] = await Promise.all([
+    getJSON(st.notifications, `user_${user.id}`, []),
+    getJSON(st.notifications, 'broadcasts', []),
+    getJSON(st.notifications, `read_${user.id}`, {}),
+    getJSON(st.notificationSettings, 'profile', {}),
+    getJSON(st.clients, user.id),
+    getJSON(st.chefs, user.id),
+    getJSON(st.restaurants, user.id)
+  ]);
+  const country = (client && client.country) || (chef && chef.country) || (restaurant && restaurant.country) || user.country || '';
+  const readIds = new Set(Array.isArray(readState?.ids) ? readState.ids : []);
+  const readAllAt = Number(readState?.allAt || 0);
+  const shared = (broadcasts || [])
+    .filter(b => broadcastMatchesUser(b, user, country))
+    .map(b => ({ ...b, read: readIds.has(b.id) || Number(b.createdAt || 0) <= readAllAt }));
+  const notifications = [...(personal || []), ...shared]
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, 150);
+  return { notifications, unread: notifications.filter(n => !n.read).length, profile: profile || {} };
+}
+
 function currencyCodeForCountry(country) {
   const map = {
     Algeria:'DZD', Angola:'AOA', Benin:'XOF', Botswana:'BWP', 'Burkina Faso':'XOF', Burundi:'BIF', 'Cabo Verde':'CVE', Cameroon:'XAF', 'Central African Republic':'XAF', Chad:'XAF', Comoros:'KMF', 'Congo (Republic of the)':'XAF', 'Congo (Democratic Republic of the)':'CDF', "Côte d'Ivoire":'XOF', Djibouti:'DJF', Egypt:'EGP', 'Equatorial Guinea':'XAF', Eritrea:'ERN', Eswatini:'SZL', Ethiopia:'ETB', Gabon:'XAF', Gambia:'GMD', Ghana:'GHS', Guinea:'GNF', 'Guinea-Bissau':'XOF', Kenya:'KES', Lesotho:'LSL', Liberia:'LRD', Libya:'LYD', Madagascar:'MGA', Malawi:'MWK', Mali:'XOF', Mauritania:'MRU', Mauritius:'MUR', Morocco:'MAD', Mozambique:'MZN', Namibia:'NAD', Niger:'XOF', Nigeria:'NGN', Rwanda:'RWF', 'São Tomé and Príncipe':'STN', Senegal:'XOF', Seychelles:'SCR', 'Sierra Leone':'SLE', Somalia:'SOS', 'South Africa':'ZAR', 'South Sudan':'SSP', Sudan:'SDG', Tanzania:'TZS', Togo:'XOF', Tunisia:'TND', Uganda:'UGX', Zambia:'ZMW', Zimbabwe:'USD', 'United Kingdom':'GBP', 'United States':'USD', Canada:'CAD', Australia:'AUD', 'New Zealand':'NZD', 'Other (outside Africa)':'USD'
@@ -1157,6 +1242,13 @@ exports.handler = async (event) => {
         clientBookings.unshift(bookingId);
         await setJSON(st.indexes, `client_bookings_${user.id}`, clientBookings);
 
+        await safeNotify(st, chefId, {
+          title: 'New booking request 📅',
+          body: `${booking.clientName} requested you${requestedDate ? ` for ${requestedDate}` : ''}${requestedSlot ? ` (${requestedSlot})` : ''} · ${booking.guests} guest${booking.guests === 1 ? '' : 's'}.${booking.notes ? ` Notes: ${booking.notes.slice(0, 300)}` : ''}`,
+          type: 'booking_new', view: 'bookings', refId: bookingId,
+          senderName: booking.clientName, senderPhoto: booking.clientProfilePic || ''
+        });
+
         return respond(200, { ok: true, booking });
       }
 
@@ -1216,15 +1308,14 @@ exports.handler = async (event) => {
           if (!activeStages.includes(booking.status)) {
             return respond(400, { ok: false, error: 'Only active bookings can be marked completed.' });
           }
-          const providedCode = String(body.handoverCode || '').trim();
-          if (providedCode && providedCode !== String(booking.handoverCode)) {
-            return respond(400, { ok: false, error: 'Invalid handover code. Please check the 6-digit code.' });
-          }
-          if (providedCode) {
-            booking.handoverVerified = true;
+          // The customer confirms they received the service/delivery; no handover code needed.
+          if (!isClient) {
+            return respond(403, { ok: false, error: 'Only the customer can confirm they received this booking.' });
           }
           booking.status = 'completed';
           booking.trackingStage = 'completed';
+          booking.receivedConfirmed = true;
+          booking.receivedAt = Date.now();
         } else if (status === 'cancelled') {
           if (!['pending', ...activeStages].includes(booking.status)) {
             return respond(400, { ok: false, error: 'Cannot cancel this booking.' });
@@ -1239,6 +1330,17 @@ exports.handler = async (event) => {
         await setJSON(st.bookings, bookingId, booking);
 
         await recomputeChefStatus(st, booking.chefId);
+
+        {
+          const stageText = { accepted: 'accepted your booking ✅', declined: 'declined your booking', preparing: 'is preparing your order 👩‍🍳', on_the_way: 'is on the way 🚗', ready: 'marked your order ready 🍽️', cancelled: 'cancelled the booking' };
+          if (isChef && stageText[booking.status]) {
+            await safeNotify(st, booking.clientId, { title: `Booking ${booking.status.replace(/_/g, ' ')}`, body: `${booking.chefName || 'Your chef'} ${stageText[booking.status]}${booking.eventDate ? ` — ${booking.eventDate}` : ''}.`, type: 'booking_status', view: 'bookings', refId: booking.id, senderName: booking.chefName || 'Chef', senderPhoto: booking.chefProfilePic || '' });
+          } else if (isClient && booking.status === 'completed') {
+            await safeNotify(st, booking.chefId, { title: 'Customer confirmed received ✅', body: `${booking.clientName || 'Your customer'} confirmed they received the booking${booking.eventDate ? ` for ${booking.eventDate}` : ''}. It is now completed.`, type: 'booking_received', view: 'bookings', refId: booking.id, senderName: booking.clientName || 'Customer', senderPhoto: booking.clientProfilePic || '' });
+          } else if (isClient && booking.status === 'cancelled') {
+            await safeNotify(st, booking.chefId, { title: 'Booking cancelled', body: `${booking.clientName || 'The customer'} cancelled the booking${booking.eventDate ? ` for ${booking.eventDate}` : ''}.`, type: 'booking_status', view: 'bookings', refId: booking.id, senderName: booking.clientName || 'Customer', senderPhoto: booking.clientProfilePic || '' });
+          }
+        }
 
         const [chef, clientProf] = await Promise.all([
           getJSON(st.chefs, booking.chefId),
@@ -1777,16 +1879,22 @@ exports.handler = async (event) => {
 
       case 'get_user_notifications': {
         const user = requireAuth();
-        const notifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
-        return respond(200, { ok: true, notifications, unread: notifications.filter(n => !n.read).length, profile: (await getJSON(st.notificationSettings, 'profile', {})) || {} });
+        const result = await loadUserNotifications(st, user);
+        return respond(200, { ok: true, ...result });
       }
       case 'mark_notifications_read': {
         const user = requireAuth();
         const notifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
         const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
-        for (const n of notifications) if (!ids.length || ids.includes(n.id)) n.read = true;
-        await setJSON(st.notifications, `user_${user.id}`, notifications);
-        return respond(200, { ok: true });
+        let changed = false;
+        for (const n of notifications) if ((!ids.length || ids.includes(n.id)) && !n.read) { n.read = true; changed = true; }
+        if (changed) await setJSON(st.notifications, `user_${user.id}`, notifications);
+        const readState = (await getJSON(st.notifications, `read_${user.id}`, {})) || {};
+        if (!ids.length) readState.allAt = Date.now();
+        else readState.ids = [...new Set([...ids.filter(id => id.startsWith('bc_')), ...(Array.isArray(readState.ids) ? readState.ids : [])])].slice(0, 300);
+        await setJSON(st.notifications, `read_${user.id}`, readState);
+        const result = await loadUserNotifications(st, user);
+        return respond(200, { ok: true, unread: result.unread });
       }
       case 'admin_get_platform_stats': {
         if (!verifyAdmin(event, body)) return respond(403, { ok: false, error: 'Invalid admin passcode.' });
@@ -1844,13 +1952,39 @@ exports.handler = async (event) => {
       }
       case 'admin_send_notification': {
         if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
-        const title=String(body.title||'').trim().slice(0,120), message=String(body.message||'').trim().slice(0,1000), target=String(body.target||'all');
-        if(!title||!message) return respond(400,{ok:false,error:'Title and message are required.'});
-        const [profile,chefIds,clientIds,restaurantIds]=await Promise.all([getJSON(st.notificationSettings,'profile',{name:'Monica’sCook Support',photo:''}),getJSON(st.indexes,'all_chefs',[]),getJSON(st.indexes,'all_clients',[]),getJSON(st.indexes,'all_restaurants',[])]);
-        let ids=[...new Set([...(chefIds||[]),...(clientIds||[]),...(restaurantIds||[])])];
-        if(target!=='all') ids=ids.filter(id=>target==='chefs'?(chefIds||[]).includes(id):target==='clients'?(clientIds||[]).includes(id):(restaurantIds||[]).includes(id));
-        for(const id of ids) await addUserNotification(st,id,{title,body:message,type:'admin',senderName:profile.name,senderPhoto:profile.photo});
-        return respond(200,{ok:true,sent:ids.length});
+        const message=String(body.message||body.body||body.text||'').trim().slice(0,2000);
+        const title=(String(body.title||body.subject||'').trim()||'Message from Monica’sCook').slice(0,120);
+        if(!message) return respond(400,{ok:false,error:'Please write a message before sending.'});
+        const profile=(await getJSON(st.notificationSettings,'profile',{}))||{};
+        const senderName=profile.name||'Monica’sCook Support', senderPhoto=profile.photo||'';
+        // Direct message to one member (by user ID, email or Support ID).
+        const query=String(body.userId||body.userQuery||'').trim();
+        if(query){
+          let userId=query;
+          if(query.includes('@')){const idx=await getJSON(st.indexes,`email_${query.toLowerCase()}`);userId=idx?.userId;}
+          else if(/^[A-Z]{2}\d{8}$/i.test(query)){const idx=await getJSON(st.indexes,`support_${query.toUpperCase()}`);userId=idx?.userId;}
+          const target=userId&&await getJSON(st.users,userId);
+          if(!target) return respond(404,{ok:false,error:'User not found.'});
+          await addUserNotification(st,target.id,{title,body:message,type:'admin',senderName,senderPhoto});
+          return respond(200,{ok:true,sent:1});
+        }
+        const audience=normalizeAudience(body.target||body.audience);
+        const countryTarget=String(body.countryTarget||body.country||'All Countries').trim()||'All Countries';
+        const [chefIds,clientIds,restaurantIds]=await Promise.all([getJSON(st.indexes,'all_chefs',[]),getJSON(st.indexes,'all_clients',[]),getJSON(st.indexes,'all_restaurants',[])]);
+        const sent=audience==='chefs'?(chefIds||[]).length:audience==='clients'?(clientIds||[]).length:audience==='restaurants'?(restaurantIds||[]).length:new Set([...(chefIds||[]),...(clientIds||[]),...(restaurantIds||[])]).size;
+        const item=await addBroadcastNotification(st,{title,body:message,type:'admin',audience,countryTarget,senderName,senderPhoto});
+        return respond(200,{ok:true,sent,notification:item});
+      }
+      case 'admin_list_notifications': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        return respond(200,{ok:true,notifications:(await getJSON(st.notifications,'broadcasts',[]))||[]});
+      }
+      case 'admin_delete_notification': {
+        if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
+        const id=String(body.id||body.notificationId||'');
+        const list=((await getJSON(st.notifications,'broadcasts',[]))||[]).filter(b=>b.id!==id);
+        await setJSON(st.notifications,'broadcasts',list);
+        return respond(200,{ok:true});
       }
       case 'admin_toggle_restaurant_open': {
         if (!verifyAdmin(event, body)) return respond(403,{ok:false,error:'Invalid admin passcode.'});
@@ -1928,9 +2062,9 @@ exports.handler = async (event) => {
           }
         }
 
-        const storedNotifications = (await getJSON(st.notifications, `user_${user.id}`, [])) || [];
+        const storedNotifications = (await loadUserNotifications(st, user)).notifications;
         const unreadNotification = storedNotifications.find(n => !n.read);
-        if (unreadNotification && (!latestEvent || Number(unreadNotification.createdAt||0) > latestEvent.ts)) latestEvent = { key: unreadNotification.id, ts: unreadNotification.createdAt, title: unreadNotification.title, body: unreadNotification.body, view: 'notifications' };
+        if (unreadNotification && (!latestEvent || Number(unreadNotification.createdAt||0) > latestEvent.ts)) latestEvent = { key: unreadNotification.id, ts: unreadNotification.createdAt, title: unreadNotification.senderName ? `${unreadNotification.senderName}: ${unreadNotification.title || 'New notification'}` : unreadNotification.title, body: unreadNotification.body, view: 'notifications' };
         return respond(200, { ok: true, latestEvent });
       }
 
@@ -1963,7 +2097,7 @@ exports.handler = async (event) => {
         const next = { ...previous, updatedAt: Date.now() };
         if (body.emergency !== undefined) {
           const x = body.emergency;
-          next.emergency = x && x.enabled ? {
+          next.emergency = announcementEnabled(x) ? {
             enabled: true, title: String(x.title || 'Emergency Alert').slice(0, 120),
             message: String(x.message || '').slice(0, 1200),
             contentType: ['html','code'].includes(x.contentType) ? x.contentType : 'text',
@@ -1974,7 +2108,7 @@ exports.handler = async (event) => {
         }
         if (body.goodNews !== undefined) {
           const x = body.goodNews;
-          next.goodNews = x && x.enabled ? {
+          next.goodNews = announcementEnabled(x) ? {
             enabled: true, title: String(x.title || 'Good News').slice(0, 120),
             message: String(x.message || '').slice(0, 1200),
             contentType: ['html','code'].includes(x.contentType) ? x.contentType : 'text',
@@ -1995,7 +2129,20 @@ exports.handler = async (event) => {
           next.hotfix = { css, js, version: Number(previous.hotfix?.version || 0) + 1, updatedAt: Date.now() };
         }
         await setJSON(st.siteState, 'current', next);
-        return respond(200, { ok: true, state: next });
+        // Every new Command Center announcement also lands in members' Notification Center.
+        const posted = [];
+        for (const [key, label] of [['emergency', 'Emergency Alert'], ['goodNews', 'Good News']]) {
+          if (body[key] === undefined) continue;
+          const cur = next[key], prev = previous[key];
+          if (!cur) continue;
+          const sig = a => a ? `${a.title}|${a.message}|${a.html}|${a.countryTarget}` : '';
+          if (sig(cur) === sig(prev)) continue;
+          try {
+            const text = cur.message || plainTextFromHTML(cur.html) || cur.title;
+            posted.push(await addBroadcastNotification(st, { title: cur.title || label, body: text.slice(0, 2000), type: key === 'emergency' ? 'emergency' : 'good_news', audience: 'all', countryTarget: cur.countryTarget || 'All Countries' }));
+          } catch (err) { console.error('Announcement notification error:', err && err.message); }
+        }
+        return respond(200, { ok: true, state: next, notificationsPosted: posted.length });
       }
 
       case 'restaurant_menu_list': {
@@ -2089,6 +2236,13 @@ exports.handler = async (event) => {
         clientOrders.unshift(orderId); await setJSON(st.indexes, `client_orders_${user.id}`, clientOrders);
         const allOrderIds = (await getJSON(st.indexes, 'all_restaurant_order_ids', [])) || [];
         allOrderIds.unshift(orderId); await setJSON(st.indexes, 'all_restaurant_order_ids', allOrderIds);
+        const clientProf = (await getJSON(st.clients, user.id)) || {};
+        await safeNotify(st, restaurantId, {
+          title: 'New restaurant order 🛒',
+          body: `${order.clientName} ordered ${orderItems.map(i => `${i.name} × ${i.quantity}`).join(', ').slice(0, 400)} · Total ${order.currency} ${Number(total).toLocaleString()}. Deliver to: ${destination}. Phone: ${clientPhone}. Order ID: ${orderId}.`,
+          type: 'order_new', view: 'bookings', refId: orderId,
+          senderName: order.clientName, senderPhoto: clientProf.profilePic || ''
+        });
         return respond(200, { ok: true, order: { ...order, handoverPin: null } });
       }
 
@@ -2099,7 +2253,7 @@ exports.handler = async (event) => {
           ...((await getJSON(st.indexes, `restaurant_orders_${user.id}`, [])) || [])
         ])];
         const orders = (await Promise.all(ids.map(id => getJSON(st.orders, id)))).filter(Boolean)
-          .map(o => ({ ...o, handoverPin: o.clientId === user.id && o.status === 'ready' ? o.handoverPin : null, viewerRole: o.clientId === user.id ? 'client' : 'restaurant' }))
+          .map(o => ({ ...o, handoverPin: null, viewerRole: o.clientId === user.id ? 'client' : 'restaurant' }))
           .sort((a,b) => b.updatedAt - a.updatedAt);
         return respond(200, { ok: true, orders });
       }
@@ -2117,9 +2271,10 @@ exports.handler = async (event) => {
           if (!isRestaurant || !['accepted', 'preparing', 'on_the_way'].includes(order.status)) return respond(400, { ok: false, error: 'Invalid order progress update.' });
           order.status = next; order.trackingStage = next;
         } else if (next === 'completed') {
-          const pin = String(body.handoverPin || '').trim();
-          if (!isRestaurant || order.status !== 'ready' || pin !== String(order.handoverPin)) return respond(400, { ok: false, error: 'The restaurant must enter the correct 6-digit handover PIN after the order is ready.' });
-          order.status = 'completed'; order.trackingStage = 'completed'; order.handoverVerified = true;
+          // The customer taps "Received" once the order arrives; no handover PIN needed.
+          if (!isClient) return respond(403, { ok: false, error: 'Only the customer can confirm they received this order.' });
+          if (!['accepted', 'preparing', 'on_the_way', 'ready'].includes(order.status)) return respond(400, { ok: false, error: 'This order is not active.' });
+          order.status = 'completed'; order.trackingStage = 'completed'; order.receivedConfirmed = true; order.receivedAt = Date.now();
         } else if (next === 'cancelled') {
           if (!isClient || !['accepted', 'preparing'].includes(order.status)) return respond(400, { ok: false, error: 'This order can no longer be cancelled.' });
           order.status = 'cancelled'; order.trackingStage = 'cancelled';
@@ -2127,7 +2282,16 @@ exports.handler = async (event) => {
         order.updatedAt = Date.now();
         order.events = order.events || []; order.events.push({ stage: order.status, at: order.updatedAt, location: String(body.location || '').slice(0, 240) });
         await setJSON(st.orders, order.id, order);
-        return respond(200, { ok: true, order: { ...order, handoverPin: isClient ? order.handoverPin : null } });
+        {
+          const stageText = { preparing: 'is preparing your order 👩‍🍳', on_the_way: 'sent your order — it is on the way 🚗', ready: 'marked your order ready 🍽️' };
+          if (isRestaurant && stageText[order.status]) {
+            await safeNotify(st, order.clientId, { title: `Order ${order.status.replace(/_/g, ' ')}`, body: `${order.restaurantName || 'The restaurant'} ${stageText[order.status]}. Order ID: ${order.id}. Tap "Received" when it arrives.`, type: 'order_status', view: 'bookings', refId: order.id, senderName: order.restaurantName || 'Restaurant', senderPhoto: order.restaurantPhoto || '' });
+          } else if (isClient && ['completed', 'cancelled'].includes(order.status)) {
+            const clientProf = (await getJSON(st.clients, order.clientId)) || {};
+            await safeNotify(st, order.restaurantId, { title: order.status === 'completed' ? 'Customer confirmed received ✅' : 'Order cancelled', body: order.status === 'completed' ? `${order.clientName || 'The customer'} confirmed they received order ${order.id}. It is now completed.` : `${order.clientName || 'The customer'} cancelled order ${order.id}.`, type: order.status === 'completed' ? 'order_received' : 'order_status', view: 'bookings', refId: order.id, senderName: order.clientName || 'Customer', senderPhoto: clientProf.profilePic || '' });
+          }
+        }
+        return respond(200, { ok: true, order: { ...order, handoverPin: null } });
       }
 
       case 'send_restaurant_order_message': {

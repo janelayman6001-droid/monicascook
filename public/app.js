@@ -468,36 +468,74 @@ function detectBrowserLocation(silent = true) {
   );
 }
 
+let mcNotifCache = [];
+let mcNotifProfile = {};
 function ensureMcNotificationCenter() {
   if (document.getElementById('mcNotifBell')) return;
   const bell=document.createElement('button'); bell.id='mcNotifBell'; bell.type='button'; bell.className='icon-btn topbar-icon-btn mc-notif-bell';
   bell.innerHTML='📬<span id="mcNotifCount" class="mc-notif-count" hidden>0</span>';
   bell.setAttribute('aria-label','Open notifications'); bell.title='Notifications';
   const panel=document.createElement('section'); panel.id='mcNotifPanel'; panel.className='mc-notif-panel'; panel.style.display='none';
-  panel.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:18px">Notifications</strong><button id="mcNotifClose" type="button" style="border:0;background:#f4eee7;border-radius:9px;padding:7px 11px">Close</button></div><div id="mcNotifItems" style="margin-top:12px">Loading…</div>';
+  panel.setAttribute('role','dialog'); panel.setAttribute('aria-label','Notifications');
+  panel.innerHTML='<div class="mc-notif-head"><strong>Notifications</strong><div class="mc-notif-head-actions"><button id="mcNotifReadAll" type="button" class="mc-notif-link">Mark all read</button><button id="mcNotifClose" type="button" class="mc-notif-close" aria-label="Close notifications">✕</button></div></div><div id="mcNotifItems" class="mc-notif-items">Loading…</div>';
   const actions=document.querySelector('.topbar-actions');
   if (actions) actions.insertBefore(bell, actions.firstChild); else document.body.append(bell);
   document.body.append(panel);
   const placePanel=()=>{const r=bell.getBoundingClientRect();panel.style.top=Math.round(r.bottom+8)+'px';};
   bell.addEventListener('click',async()=>{const open=panel.style.display!=='block';panel.style.display=open?'block':'none';if(open){placePanel();await loadMcNotifications();}});
   panel.querySelector('#mcNotifClose').addEventListener('click',()=>panel.style.display='none');
+  panel.querySelector('#mcNotifReadAll').addEventListener('click',async()=>{
+    try{const res=await api('mark_notifications_read');mcNotifCache.forEach(n=>n.read=true);setMcNotifCount(res.unread||0);renderMcNotifList();}catch(e){showToast(e.message);}
+  });
+  document.addEventListener('click',(e)=>{if(panel.style.display==='block'&&!panel.contains(e.target)&&!bell.contains(e.target))panel.style.display='none';});
   window.addEventListener('resize',()=>{if(panel.style.display==='block')placePanel();});
 }
 function setMcNotifCount(n){
   const count=document.getElementById('mcNotifCount'); if(!count)return;
   const v=Number(n)||0; count.textContent=v>99?'99+':String(v); count.hidden=v<=0;
+  const bell=document.getElementById('mcNotifBell'); if(bell) bell.setAttribute('aria-label', v ? `Open notifications (${v} unread)` : 'Open notifications');
 }
 async function refreshMcNotifCount(){
   if(!state.token||!state.user)return;
-  try{const res=await api('get_user_notifications');setMcNotifCount(res.unread);}catch(_e){}
+  try{const res=await api('get_user_notifications');setMcNotifCount(res.unread);mcNotifCache=res.notifications||[];mcNotifProfile=res.profile||{};}catch(_e){}
+}
+function mcNotifAvatar(n, size){
+  const photo=n.senderPhoto||(n.type==='admin'||n.type==='emergency'||n.type==='good_news'||!n.type||String(n.type).startsWith('welcome')||String(n.type).startsWith('verification')?mcNotifProfile.photo:'');
+  const name=n.senderName||mcNotifProfile.name||'Monica’sCook';
+  if(photo&&/^(https:|data:image\/)/i.test(String(photo))) return `<img class="mc-notif-avatar" src="${esc(photo)}" alt="${esc(name)}" style="width:${size}px;height:${size}px">`;
+  return `<span class="mc-notif-avatar mc-notif-avatar-fallback" style="width:${size}px;height:${size}px;font-size:${Math.round(size*.42)}px">${esc((name.trim()[0]||'M').toUpperCase())}</span>`;
+}
+function mcTimeAgo(ts){
+  if(!ts)return ''; const d=(Date.now()-Number(ts))/1000;
+  if(d<60)return 'Just now'; if(d<3600)return `${Math.floor(d/60)} min ago`; if(d<86400)return `${Math.floor(d/3600)} h ago`; if(d<604800)return `${Math.floor(d/86400)} d ago`;
+  return new Date(Number(ts)).toLocaleDateString();
+}
+function renderMcNotifList(){
+  const host=document.getElementById('mcNotifItems'); if(!host)return;
+  const readAll=document.getElementById('mcNotifReadAll'); if(readAll) readAll.style.visibility=mcNotifCache.some(n=>!n.read)?'visible':'hidden';
+  if(!mcNotifCache.length){host.innerHTML='<p class="mc-notif-empty">You have no notifications yet.</p>';return;}
+  host.innerHTML=mcNotifCache.map(n=>`<button type="button" class="mc-notif-item ${n.read?'':'is-unread'}" data-notif-id="${esc(n.id)}">${mcNotifAvatar(n,42)}<span class="mc-notif-text"><span class="mc-notif-sender">${esc(n.senderName||mcNotifProfile.name||'Monica’sCook')}</span><span class="mc-notif-title">${esc(n.title||'Update')}</span><span class="mc-notif-preview">${esc(String(n.body||'').slice(0,110))}</span><small>${esc(mcTimeAgo(n.createdAt))}</small></span>${n.read?'':'<span class="mc-notif-dot" aria-label="Unread"></span>'}</button>`).join('');
+  host.querySelectorAll('[data-notif-id]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();openMcNotification(b.getAttribute('data-notif-id'));}));
+}
+async function openMcNotification(id){
+  const n=mcNotifCache.find(x=>x.id===id); const host=document.getElementById('mcNotifItems'); if(!n||!host)return;
+  const readAll=document.getElementById('mcNotifReadAll'); if(readAll) readAll.style.visibility='hidden';
+  const link=n.view==='bookings'?`<button type="button" class="btn btn-sm btn-primary" id="mcNotifGo">Open Bookings &amp; Orders</button>`:n.view==='support'?`<button type="button" class="btn btn-sm btn-primary" id="mcNotifGo">Open Support</button>`:'';
+  host.innerHTML=`<div class="mc-notif-detail"><button type="button" class="mc-notif-link" id="mcNotifBack">← All notifications</button><div class="mc-notif-detail-head">${mcNotifAvatar(n,56)}<div><div class="mc-notif-sender">${esc(n.senderName||mcNotifProfile.name||'Monica’sCook')}</div><small>${n.createdAt?esc(new Date(n.createdAt).toLocaleString()):''}</small></div></div><h3 class="mc-notif-detail-title">${esc(n.title||'Update')}</h3><div class="mc-notif-detail-body">${esc(n.body||'')}</div>${link}</div>`;
+  host.querySelector('#mcNotifBack').addEventListener('click',(e)=>{e.stopPropagation();renderMcNotifList();});
+  const go=host.querySelector('#mcNotifGo'); if(go) go.addEventListener('click',()=>{document.getElementById('mcNotifPanel').style.display='none';navigate(n.view);});
+  if(!n.read){
+    n.read=true; setMcNotifCount(mcNotifCache.filter(x=>!x.read).length);
+    try{const res=await api('mark_notifications_read',{ids:[n.id]});setMcNotifCount(res.unread);}catch(_e){}
+  }
 }
 async function loadMcNotifications(){
   const host=document.getElementById('mcNotifItems'); if(!host||!state.token)return;
+  if(!mcNotifCache.length) host.innerHTML='<p class="mc-notif-empty">Loading…</p>'; else renderMcNotifList();
   try{
     const res=await api('get_user_notifications'); setMcNotifCount(res.unread);
-    const p=res.profile||{}; const avatar=p.photo?`<img src="${String(p.photo).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:'<span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#f1e4d8">👩‍🍳</span>';
-    host.innerHTML=(res.notifications||[]).map(n=>`<article style="display:flex;gap:9px;padding:12px 4px;border-bottom:1px solid #eee;opacity:${n.read?'.72':'1'}">${n.senderPhoto?`<img src="${String(n.senderPhoto).replace(/"/g,'&quot;')}" style="width:34px;height:34px;border-radius:50%;object-fit:cover">`:avatar}<div style="min-width:0"><div style="font-weight:800">${esc(n.senderName||'Monica’sCook')} · ${esc(n.title||'Update')}</div><div style="font-size:13px;line-height:1.4">${esc(n.body||'')}</div><small style="color:#80766e">${n.createdAt?new Date(n.createdAt).toLocaleString():''}</small></div></article>`).join('')||'<p style="color:#766b63">You have no notifications yet.</p>';
-    if((res.notifications||[]).some(n=>!n.read)){await api('mark_notifications_read');setMcNotifCount(0);}
+    mcNotifCache=res.notifications||[]; mcNotifProfile=res.profile||{};
+    if(!host.querySelector('.mc-notif-detail')) renderMcNotifList();
   }catch(e){host.textContent=e.message||'Could not load notifications.';}
 }
 
@@ -1294,11 +1332,11 @@ async function renderBookings() {
                     .join('')}
                 </div>
                 ${
-                  b.handoverCode
-                    ? `<div class="mc-handover-row">
-                        <span>Handover Code: <strong>${esc(b.handoverCode)}</strong>${b.handoverVerified ? ' (Verified)' : ''}</span>
-                      </div>`
-                    : ''
+                  b.status === 'completed'
+                    ? `<div class="mc-handover-row"><span>✓ ${isChef ? 'Customer confirmed received' : 'You confirmed you received this booking'}</span></div>`
+                    : isChef
+                      ? `<div class="mc-handover-row"><span>Waiting for the customer to tap <strong>Received</strong> when the service/delivery is done.</span></div>`
+                      : ''
                 }
               </div>
             `
@@ -1334,11 +1372,8 @@ async function renderBookings() {
                   : ''
               }
               ${
-                ['accepted', 'preparing', 'on_the_way', 'ready'].includes(b.status)
-                  ? `
-                <input class="input" type="text" id="handoverInput_${esc(b.id)}" placeholder="6-digit handover code (optional)" style="max-width:230px;" />
-                <button type="button" class="btn btn-sm btn-primary" data-bk-act="completed" data-bk-id="${esc(b.id)}">Mark Completed</button>
-              `
+                !isChef && ['accepted', 'preparing', 'on_the_way', 'ready'].includes(b.status)
+                  ? `<button type="button" class="btn btn-sm btn-success" data-bk-act="completed" data-bk-id="${esc(b.id)}">✓ Received</button>`
                   : ''
               }
               ${
@@ -1417,15 +1452,14 @@ async function renderBookings() {
     btn.onclick = async () => {
       try {
         const bkId = btn.getAttribute('data-bk-id');
-        const codeEl = document.getElementById('handoverInput_' + bkId);
-        await api('update_booking_status', {
-          bookingId: bkId,
-          status: btn.getAttribute('data-bk-act'),
-          handoverCode: codeEl ? codeEl.value.trim() : ''
-        });
-        showToast('Booking updated.');
+        const act = btn.getAttribute('data-bk-act');
+        if (act === 'completed' && !confirm('Confirm you have received this booking/delivery?')) return;
+        btn.disabled = true;
+        await api('update_booking_status', { bookingId: bkId, status: act });
+        showToast(act === 'completed' ? 'Thank you! Marked as received.' : 'Booking updated.');
         renderBookings();
       } catch (err) {
+        btn.disabled = false;
         showToast(err.message);
       }
     };
