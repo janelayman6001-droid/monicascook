@@ -1,15 +1,13 @@
-const CACHE_NAME = 'monicascook-standalone-v52';
+const CACHE_NAME = 'monicascook-standalone-v51';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
-  '/styles.css?v=52',
   '/app.js',
-  '/app.js?v=52',
   '/national-features.js',
-  '/national-features.js?v=52',
+  '/national-features.js?v=1',
   '/national-features.css',
-  '/national-features.css?v=52',
+  '/national-features.css?v=1',
   '/manifest.json',
   '/icon-192.svg',
   '/icons/icon-32.png',
