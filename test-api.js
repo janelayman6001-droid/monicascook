@@ -259,16 +259,19 @@ async function callApi(payload, token = '', headers = {}) {
     assert.strictEqual(moved.data.order.status, status);
   }
   const clientOrderList = await callApi({ action: 'get_my_restaurant_orders' }, clientToken);
-  const customerHandoverPin = clientOrderList.data.orders[0].handoverPin;
-  assert.match(customerHandoverPin, /^\d{6}$/);
-  const clientCannotVerify = await callApi({ action: 'update_restaurant_order_status', orderId, status: 'completed', handoverPin: customerHandoverPin }, clientToken);
-  assert.strictEqual(clientCannotVerify.status, 400);
-  const badPin = await callApi({ action: 'update_restaurant_order_status', orderId, status: 'completed', handoverPin: '000000' }, chefToken);
-  assert.strictEqual(badPin.status, 400);
+  assert.strictEqual(clientOrderList.data.orders[0].handoverPin, null);
+  const restaurantCannotReceive = await callApi({ action: 'update_restaurant_order_status', orderId, status: 'completed' }, chefToken);
+  assert.strictEqual(restaurantCannotReceive.status, 403);
   const legacyOrderStore = memoryStores.get('mc_orders');
   const legacyOrder = JSON.parse(legacyOrderStore.get(orderId)); legacyOrder.restaurantId = 'legacy_restaurant_profile_id'; legacyOrderStore.set(orderId, JSON.stringify(legacyOrder));
-  const completedOrder = await callApi({ action: 'update_restaurant_order_status', orderId, status: 'completed', handoverPin: customerHandoverPin }, chefToken);
-  assert.strictEqual(completedOrder.data.order.handoverVerified, true);
+  const completedOrder = await callApi({ action: 'update_restaurant_order_status', orderId, status: 'completed' }, clientToken);
+  assert.strictEqual(completedOrder.data.order.status, 'completed');
+  assert.strictEqual(completedOrder.data.order.receivedConfirmed, true);
+  const restaurantInbox = await callApi({ action: 'get_user_notifications' }, chefToken);
+  assert.ok(restaurantInbox.data.notifications.some(n => n.type === 'order_new' && n.refId === orderId));
+  assert.ok(restaurantInbox.data.notifications.some(n => n.type === 'booking_new'));
+  const customerInbox = await callApi({ action: 'get_user_notifications' }, clientToken);
+  assert.ok(customerInbox.data.notifications.some(n => n.type === 'order_status' && n.refId === orderId));
   const orderMsg = await callApi({ action: 'send_restaurant_order_message', orderId, text: 'I am at the front gate.' }, clientToken);
   assert.strictEqual(orderMsg.data.messages.length, 1);
   const legacyRestaurantChat = await callApi({ action: 'send_restaurant_order_message', orderId, text: 'Restaurant account ownership confirmed.' }, chefToken);
@@ -349,6 +352,15 @@ async function callApi(payload, token = '', headers = {}) {
   const userNotifications = await callApi({ action: 'get_user_notifications' }, clientToken);
   assert.ok(userNotifications.data.notifications.some(n => n.title === 'Welcome to Monica’sCook! 👋'));
   assert.ok(userNotifications.data.notifications.some(n => n.title === 'Platform update'));
+  const platformNote = userNotifications.data.notifications.find(n => n.title === 'Platform update');
+  assert.strictEqual(platformNote.senderName, 'Monica Support');
+  const beforeOpen = userNotifications.data.unread;
+  const openedOne = await callApi({ action: 'mark_notifications_read', ids: [platformNote.id] }, clientToken);
+  assert.strictEqual(openedOne.data.unread, beforeOpen - 1);
+  const commandPost = await callApi({ action: 'admin_update_site_state', goodNews: { title: 'Holiday promo', message: 'Free delivery this weekend!' } }, '', { 'X-Admin-Passcode': 'admin-secret-999' });
+  assert.strictEqual(commandPost.data.state.goodNews.enabled, true);
+  assert.strictEqual(commandPost.data.notificationsPosted, 1);
+  assert.ok((await callApi({ action: 'get_user_notifications' }, chefToken)).data.notifications.some(n => n.title === 'Holiday promo' && !n.read));
   await callApi({ action: 'mark_notifications_read' }, clientToken);
   assert.strictEqual((await callApi({ action: 'get_user_notifications' }, clientToken)).data.unread, 0);
 
